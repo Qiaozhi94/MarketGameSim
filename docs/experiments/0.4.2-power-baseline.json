@@ -1,0 +1,357 @@
+{
+  "carrier": {
+    "count": 6,
+    "disclaimer": "载体 C（0.4.3 扫描格 count 6 / sensitivity 150）未达 0.4.3 QUALIFIED，SC-502 不稳定，只作人类扰动实验的载体，不声明市场真实性",
+    "sensitivity_x1000": 150
+  },
+  "evidence_class": "experiment-preview",
+  "metrics_dictionary_version": "0.3.0",
+  "per_seed": [
+    {
+      "aborted": null,
+      "advances": 4006,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 31.764705882352942,
+        "H2F-S-003": 0.1661129568106312,
+        "H2F-S-004": 0.14910056742726074
+      },
+      "roster_id": "roster-2fd359b593d7b880d8cbcf26e95984c5",
+      "seed": 1001,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3981,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 0.0,
+        "H2F-S-003": 0.011144784436406319,
+        "H2F-S-004": 0.0238473767885532
+      },
+      "roster_id": "roster-32c58412adf4bc9e38f9cbe07f872222",
+      "seed": 1002,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3961,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 0.0,
+        "H2F-S-003": 0.0016932270916334424,
+        "H2F-S-004": 0.0028936340051886056
+      },
+      "roster_id": "roster-a36f35d3c04d52c39c1644aabcfa7c0e",
+      "seed": 1003,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3998,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 17.647058823529413,
+        "H2F-S-003": 0.040752923976608235,
+        "H2F-S-004": 0.0890125173852574
+      },
+      "roster_id": "roster-acf76700fd6a4028cc02b0bd982de138",
+      "seed": 1004,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3962,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 0.0,
+        "H2F-S-003": 0.0017985611510791255,
+        "H2F-S-004": 0.0018018018018017834
+      },
+      "roster_id": "roster-5991b1524e0045622a10f405a00268e6",
+      "seed": 1005,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3953,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 0.0,
+        "H2F-S-003": 0.0040084176771220115,
+        "H2F-S-004": 0.002716297786720334
+      },
+      "roster_id": "roster-843adca7ebe5e88cc4bb08c21ce5828f",
+      "seed": 1006,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3948,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 0.0,
+        "H2F-S-003": 0.0011974852809101266,
+        "H2F-S-004": 0.0018984812150280028
+      },
+      "roster_id": "roster-2d6c6caa12d6b0e5ee6ae3b14d41fbb4",
+      "seed": 1007,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3996,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 17.647058823529413,
+        "H2F-S-003": 0.04504243827160492,
+        "H2F-S-004": 0.04075486850030119
+      },
+      "roster_id": "roster-589fada089f425fb00bb566dcc096ba7",
+      "seed": 1008,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3952,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 0.0,
+        "H2F-S-003": 0.003587801474985053,
+        "H2F-S-004": 0.004400880176035127
+      },
+      "roster_id": "roster-215a2b3b1007b6dce10e8e3e473e0a52",
+      "seed": 1009,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3961,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 0.0,
+        "H2F-S-003": 0.0015929908403026216,
+        "H2F-S-004": 0.0031923383878691425
+      },
+      "roster_id": "roster-642946ff2ab9e28bfca4f8a75bb00c01",
+      "seed": 1010,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3997,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 40.588235294117645,
+        "H2F-S-003": 0.09188134270101478,
+        "H2F-S-004": 0.2674384090234492
+      },
+      "roster_id": "roster-a374d4b0ed4b6d6d58bbb794d9de9771",
+      "seed": 1011,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 4008,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 51.1764705882353,
+        "H2F-S-003": 0.12590299277605776,
+        "H2F-S-004": 0.3363115470525395
+      },
+      "roster_id": "roster-ecbe791907c3a25681f64b5ee4b26cc6",
+      "seed": 1012,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3993,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 47.64705882352941,
+        "H2F-S-003": 0.11493274306146772,
+        "H2F-S-004": 0.1968668928357613
+      },
+      "roster_id": "roster-c3e5cc02739ba6eae27aa5e853c4d13f",
+      "seed": 1013,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3963,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 0.0,
+        "H2F-S-003": 0.0017974835230677444,
+        "H2F-S-004": 0.0017005101530458422
+      },
+      "roster_id": "roster-8cee6c9803883cf967087f98d2d5a8d7",
+      "seed": 1014,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3993,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 1.7647058823529411,
+        "H2F-S-003": 0.08523240638490115,
+        "H2F-S-004": 0.030838454784898994
+      },
+      "roster_id": "roster-a21009181609dc42fdc7f9f7e77da14d",
+      "seed": 1015,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3955,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 0.0,
+        "H2F-S-003": 0.00271193250301327,
+        "H2F-S-004": 0.0008057206163762931
+      },
+      "roster_id": "roster-8441312d49ff1b39c7ddfc8ab7288e34",
+      "seed": 1016,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3960,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 0.0,
+        "H2F-S-003": 0.001197007481296808,
+        "H2F-S-004": 0.00199860097931448
+      },
+      "roster_id": "roster-6b54e454da6021082b560ea38ba890d6",
+      "seed": 1017,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3963,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 0.0,
+        "H2F-S-003": 0.002795248078266921,
+        "H2F-S-004": 0.002803083391730965
+      },
+      "roster_id": "roster-3ecf4c34b0491989af29d6c7dbc6da51",
+      "seed": 1018,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3994,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 26.470588235294116,
+        "H2F-S-003": 0.06556939501779357,
+        "H2F-S-004": 0.11807420670446622
+      },
+      "roster_id": "roster-3cd89a3dd7a1a6f5728f0783b0f6adef",
+      "seed": 1019,
+      "window_start_ns": 3660000000000
+    },
+    {
+      "aborted": null,
+      "advances": 3960,
+      "degenerate": [],
+      "metrics": {
+        "H2F-S-001": 1.0,
+        "H2F-S-002": 0.0,
+        "H2F-S-003": 0.0011973657952504269,
+        "H2F-S-004": 0.0019980019980019303
+      },
+      "roster_id": "roster-494a4b20457a6d94b4f1b86b6faf0521",
+      "seed": 1020,
+      "window_start_ns": 3660000000000
+    }
+  ],
+  "power": {
+    "assumption": "rho >= 0 between arms on the same seed, so sigma_d <= sqrt(2) * sigma_b",
+    "n_by_mde_in_sigma_b": {
+      "H2F-S-001": {
+        "0.25": null,
+        "0.5": null,
+        "0.75": null,
+        "1.0": null,
+        "1.5": null
+      },
+      "H2F-S-002": {
+        "0.25": 198,
+        "0.5": 50,
+        "0.75": 22,
+        "1.0": 13,
+        "1.5": 6
+      },
+      "H2F-S-003": {
+        "0.25": 198,
+        "0.5": 50,
+        "0.75": 22,
+        "1.0": 13,
+        "1.5": 6
+      },
+      "H2F-S-004": {
+        "0.25": 198,
+        "0.5": 50,
+        "0.75": 22,
+        "1.0": 13,
+        "1.5": 6
+      }
+    },
+    "rule": "N = ceil(((z0.95 + z0.80) * sqrt(2) * sigma_b / MDE)^2), max over metrics",
+    "z_0.80": 0.8416212335729143,
+    "z_0.95": 1.6448536269514722
+  },
+  "schema_version": 1,
+  "seeds": [
+    1001,
+    1002,
+    1003,
+    1004,
+    1005,
+    1006,
+    1007,
+    1008,
+    1009,
+    1010,
+    1011,
+    1012,
+    1013,
+    1014,
+    1015,
+    1016,
+    1017,
+    1018,
+    1019,
+    1020
+  ],
+  "sigma_b": {
+    "H2F-S-001": 0.0,
+    "H2F-S-002": 17.94432292360648,
+    "H2F-S-003": 0.05174751312298531,
+    "H2F-S-004": 0.09973940125601839
+  },
+  "valid_seeds": 20
+}

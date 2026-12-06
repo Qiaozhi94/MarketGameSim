@@ -72,7 +72,8 @@ alphamill 证据链，ADR-011 §决策 5），落盘前自检，缺声明或出�
 
 ```bash
 # 功效基线：20 个种子的无人类基线全窗口（单进程约 4 小时，单个种子峰值内存 11 GB 以上，
-# 15 GB 内存的机器上只能 --jobs 1 且不要同时跑别的重任务）。每跑完一个种子即写入
+# 15 GB 内存的机器上只能 --jobs 1 且不要同时跑别的重任务；47 GB 内存的机器 --jobs 2 约
+# 2 小时 10 分，每进程约 9—10 GB）。每跑完一个种子即写入
 # artifacts/0.4.2-power-cache/，被中断后重跑同一命令会跳过已完成的种子
 .venv/bin/python -m market_game_sim.experiment.perturbation.preregistration power --jobs 1
 
