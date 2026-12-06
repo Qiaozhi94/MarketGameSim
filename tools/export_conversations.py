@@ -11,7 +11,12 @@ by a structured Markdown transcript. A global index.md is generated as the
 entry point for AI-powered retrospectives.
 
 Usage:
-    python tools/export_conversations.py [--project-dir D:/Projects/market-game-sim]
+    python export_conversations.py [--project-dir <abs/path/to/project>] [--prune]
+
+--project-dir 相对路径会 resolve 成绝对路径（"." 可用）；默认当前工作目录。
+默认「并集」写入：只新增/覆盖本次导出的会话，未再导出的旧档保留——源会话存储会
+剪枝（Claude 会删旧 transcript），严格替换会永久丢失已归档的历史。
+仅在确知源数据完整（如已提交后再全量对账）时用 --prune 做严格替换。
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-DEFAULT_PROJECT = "D:/Projects/market-game-sim"
+DEFAULT_PROJECT = str(Path.cwd())
 TOOL_NAMES = {
     "opencode": "OpenCode",
     "claude": "Claude Code",
@@ -82,6 +87,54 @@ def _is_project(project: str, target: str) -> bool:
     p = _norm_project(project).lower()
     t = _norm_project(target).lower()
     return p == t or p.endswith("/" + t.split("/")[-1]) and t.split("/")[-1] in p
+
+
+# 凭据脱敏：归档会被提交进仓库（可能公开），用户在会话里粘贴的密钥必须在落盘前替换。
+# 覆盖项目侧密钥扫描（如 alphamill tools/check_secrets.py）的全部模式，
+# 外加配置文件里常见的凭据字段。
+_UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+_SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (
+        re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S),
+        "[REDACTED:private-key]",
+    ),
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[^\n]*"), "[REDACTED:private-key]"),
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"), "[REDACTED:api-key]"),
+    (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"), "[REDACTED:github-token]"),
+    (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"), "[REDACTED:github-token]"),
+    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[REDACTED:aws-key]"),
+    (re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"), "[REDACTED:google-key]"),
+    (re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"), "[REDACTED:slack-token]"),
+    # Google OAuth：授权码（用户粘贴进登录终端）、access token、refresh token
+    (re.compile(r"(?<![A-Za-z0-9])4/0A[A-Za-z0-9_-]{20,}"), "[REDACTED:oauth-code]"),
+    (re.compile(r"\bya29\.[A-Za-z0-9_-]{20,}"), "[REDACTED:google-token]"),
+    (re.compile(r"(?<![A-Za-z0-9])1//0[A-Za-z0-9_-]{20,}"), "[REDACTED:google-token]"),
+    # URL 查询参数里的访问令牌（如 dsh Web `?token=`、`&access_token=`）
+    (
+        re.compile(r"(?i)([?&](?:access_)?token=)(?!\[REDACTED)[A-Za-z0-9_.~-]{16,}"),
+        r"\1[REDACTED:url-token]",
+    ),
+    (re.compile(rf"(?i)(bearer\s+){_UUID}"), r"\1[REDACTED:uuid]"),
+    (re.compile(rf"(?i)(api[_-]?key\s*[\"']?\s*[:=]\s*[\"']?\s*){_UUID}"), r"\1[REDACTED:uuid]"),
+    # 配置/环境变量里的凭据字段：值 ≥8 位且不像占位符（change-me、${VAR}、<...>、*** 之类保留）
+    (
+        re.compile(
+            r"(?i)([\"']?(?:api[_-]?key|apikey|secret(?:[_-]?key)?|access[_-]?token|auth[_-]?token|password|passwd)"
+            r"[\"']?\s*[:=]\s*[\"']?)(?!change-?me|\[REDACTED)"
+            # 值：不以 - / $ / < / * 开头（`${VAR:-default}`、占位符），
+            # 只含常见凭据字符、含数字、止于分隔符
+            # （`os.getenv(...)` 这类代码片段后跟括号，不会命中）
+            r"(?=[^\s\"',;]*\d)([A-Za-z0-9_!@#%^&+=/.~][A-Za-z0-9_!@#%^&*+=/.~-]{7,})(?=[\s\"',;]|$)"
+        ),
+        r"\1[REDACTED:credential]",
+    ),
+]
+
+
+def redact_secrets(text: str) -> str:
+    for pattern, repl in _SECRET_PATTERNS:
+        text = pattern.sub(repl, text)
+    return text
 
 
 def _sanitize(s: str, limit: int = 2000) -> str:
@@ -186,7 +239,7 @@ def export_opencode(project: str, out_dir: Path) -> list[Session]:
 
 
 def _claude_project_dir(project: str) -> str:
-    enc = project.replace("\\", "/").lstrip("/").replace("/", "-").replace(":", "-")
+    enc = _norm_project(project).replace(":", "-").replace("/", "-")
     return re.sub(r"[^A-Za-z0-9-]", "-", enc)
 
 
@@ -404,15 +457,39 @@ def _render_session(sess: Session) -> str:
     return "\n".join(header)
 
 
+def _merge_tool_dir(tool_dir: Path, sessions: list[Session], prune: bool) -> tuple[int, int, int]:
+    """返回 (新增, 更新, 未再导出档数)：默认并集保留旧档，prune 时删除。"""
+    written = {f"{s.session_id}.md" for s in sessions}
+    added = updated = 0
+    for sess in sessions:
+        path = tool_dir / f"{sess.session_id}.md"
+        if path.exists():
+            updated += 1
+        else:
+            added += 1
+        path.write_text(redact_secrets(_render_session(sess)), encoding="utf-8")
+    leftovers = [f for f in tool_dir.glob("*.md") if f.name not in written]
+    if prune:
+        for old in leftovers:
+            old.unlink()
+    return added, updated, len(leftovers)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Export AI CLI conversations")
     parser.add_argument("--project-dir", default=DEFAULT_PROJECT)
     parser.add_argument("--out", default="conversations")
+    parser.add_argument(
+        "--prune",
+        action="store_true",
+        help="严格替换：删除未再导出的旧会话档（源数据会剪枝时勿用，默认并集保留）",
+    )
     args = parser.parse_args()
 
-    project = _norm_project(args.project_dir)
+    project = _norm_project(str(Path(args.project_dir).expanduser().resolve()))
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
+    print(f"[project] {project}")
 
     all_sessions: list[Session] = []
     for tool, exporter in (
@@ -422,16 +499,28 @@ def main() -> None:
     ):
         tool_dir = out_dir / tool
         tool_dir.mkdir(parents=True, exist_ok=True)
-        for old in tool_dir.glob("*.md"):
-            old.unlink()
         sessions = exporter(project, tool_dir)
-        for sess in sessions:
-            (tool_dir / f"{sess.session_id}.md").write_text(_render_session(sess), encoding="utf-8")
+        existing = len(list(tool_dir.glob("*.md")))
+        if not sessions:
+            print(
+                f"[{tool}] exported 0 sessions"
+                + (f" — 保留既有 {existing} 档（不清空）" if existing else "")
+            )
+            continue
+        added, updated, leftovers = _merge_tool_dir(tool_dir, sessions, args.prune)
         all_sessions.extend(sessions)
-        print(f"[{tool}] exported {len(sessions)} sessions")
+        tail = (
+            f"，清理 {leftovers} 档"
+            if args.prune
+            else (f"，保留旧档 {leftovers}" if leftovers else "")
+        )
+        print(f"[{tool}] exported {len(sessions)} sessions（新增 {added} / 更新 {updated}{tail}）")
 
     print(f"[done] total {len(all_sessions)} sessions in {out_dir}")
-    print("[hint] run `python tools/build_retrospective.py` to regenerate views")
+    print(
+        "[hint] 重建视图: python tools/build_retrospective.py"
+        " --conversations conversations --summary"
+    )
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # AI 对话归档索引
 
-> 由 `tools/build_retrospective.py` 从会话文件自动生成 · 会话总数: 99
+> 由 `tools/build_retrospective.py` 从会话文件自动生成 · 会话总数: 100
 
 ## 工具统计
 
@@ -8,7 +8,7 @@
 |---|---|
 
 | OpenCode | 50 |
-| Claude Code | 19 |
+| Claude Code | 20 |
 | Codex CLI | 30 |
 
 ## 会话血缘树
@@ -82,6 +82,7 @@
 - **c7b1b668-ab03-42c6-833a-62322fa51426** (`claude` · 2026-09-21T14:21:59Z)
 - **945d40bf-625d-4f39-9474-6fa1e1292692** (`claude` · 2026-09-22T15:13:19Z)
 - **623160e7-e69a-4598-b079-e893a234b004** (`claude` · 2026-10-04T02:44:34Z)
+- **a99d8533-97a0-4082-8ae5-27871a935391** (`claude` · 2026-12-06T03:31:55Z)
 
 ## 原始会话清单
 
@@ -186,3 +187,4 @@
 | 2026-09-21T14:21:59Z | Claude Code | c7b1b668-ab03-42c6-833a-62322fa51426 | claude-opus-5 | `claude/c7b1b668-ab03-42c6-833a-62322fa51426.md` |
 | 2026-09-22T15:13:19Z | Claude Code | 945d40bf-625d-4f39-9474-6fa1e1292692 | claude-opus-5 | `claude/945d40bf-625d-4f39-9474-6fa1e1292692.md` |
 | 2026-10-04T02:44:34Z | Claude Code | 623160e7-e69a-4598-b079-e893a234b004 | claude-opus-5-5 | `claude/623160e7-e69a-4598-b079-e893a234b004.md` |
+| 2026-12-06T03:31:55Z | Claude Code | a99d8533-97a0-4082-8ae5-27871a935391 | claude-opus-5-5 | `claude/a99d8533-97a0-4082-8ae5-27871a935391.md` |
