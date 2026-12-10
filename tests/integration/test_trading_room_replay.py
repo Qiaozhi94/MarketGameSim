@@ -195,3 +195,12 @@ def test_load_bars_rejects_dates_after_the_supported_utc_range(tmp_path: Path) -
     path = write_history(tmp_path / "unrepresentable.csv", ["253402300800,120,125,118,123,4.5"])
     with pytest.raises(ValueError, match="时间超出 UTC 日期范围"):
         load_bars(path)
+
+
+def test_load_bars_rejects_subtick_precision_beyond_the_decimal_context(tmp_path: Path) -> None:
+    path = write_history(
+        tmp_path / "subtick.csv",
+        ["1700000040,100.00000000000000000000000000001,100,100,100,2.5"],
+    )
+    with pytest.raises(ValueError, match="最小刻度"):
+        load_bars(path)

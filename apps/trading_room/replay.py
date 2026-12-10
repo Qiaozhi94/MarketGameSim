@@ -54,10 +54,10 @@ def _units(text: str, scale: int) -> int:
     amount = Decimal(text)
     if not amount.is_finite() or not 0 <= amount <= 10**9:
         raise ValueError("数值超出有效范围")
-    units = amount * scale
-    if units != units.to_integral_value():
+    aligned = amount.quantize(Decimal(1) / scale)
+    if amount != aligned:
         raise ValueError("数值超过行情允许的最小刻度")
-    return int(units)
+    return int(aligned * scale)
 
 
 def load_bars(path: Path, *, period_seconds: int = MINUTE) -> tuple[Bar, ...]:
