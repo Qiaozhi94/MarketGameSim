@@ -105,13 +105,34 @@ async function run(browser, name, paths) {
     assert.equal(atHour.charts['1h'].forming, null);
     const hourlyClose = atHour.charts['1h'].closed.at(-1).close;
     assert.equal(hourlyClose, name === 'historical' ? 6135860 : 28000);
+    let releaseStep;
+    let seeInFlightStep;
+    const stepHeld = new Promise(resolve => { seeInFlightStep = resolve; });
+    const stepReleased = new Promise(resolve => { releaseStep = resolve; });
+    await page.route('**/api/action', async route => {
+      if (route.request().postDataJSON().action === 'step') {
+        seeInFlightStep();
+        await stepReleased;
+      }
+      await route.continue();
+    }, {times: 1});
     await page.locator('#speed').selectOption('250');
     await page.locator('#play').click();
-    await page.waitForFunction(() => Number(document.querySelector('#remaining').textContent) < 16);
-    await page.locator('#play').click();
-    const remaining = await page.locator('#remaining').innerText();
+    await Promise.race([
+      stepHeld,
+      page.waitForTimeout(1500).then(() => { throw new Error('播放未发出下一步请求'); })
+    ]);
+    try {
+      await page.locator('#play').click();
+      assert.equal(await page.locator('#play').innerText(), '暂停中…');
+      assert.equal(await page.locator('#remaining').innerText(), '16');
+    } finally {
+      releaseStep();
+    }
+    await page.waitForFunction(() => document.querySelector('#play').textContent === '播放');
+    assert.equal(await page.locator('#remaining').innerText(), '15');
     await page.waitForTimeout(320);
-    assert.equal(await page.locator('#remaining').innerText(), remaining);
+    assert.equal(await page.locator('#remaining').innerText(), '15');
     await page.locator('#speed').selectOption('84');
     await page.locator('#play').click();
     await page.locator('#result').waitFor({state: 'visible'});
