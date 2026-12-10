@@ -15,6 +15,13 @@ PYTHONPATH=src .venv/bin/python -m apps.trading_room /path/to/btcusdt-1m-opening
 [样本来源、冻结区间与校验值](docs/features/0.5/0.5.1-historical-replay-game/design.md#冻结真实样本)。
 按数据窗口提取三份 CSV，分别供分钟、小时、日线聚合使用。
 
+使用能解析 `playwright` 模块且已安装 Chromium 的 Node 环境运行自动验收。
+第二个参数是报告与截图的输出目录，SQL 或账户服务都无需配置。
+
+```bash
+node tests/e2e/trading_room_browser.cjs /path/to/history /tmp/mgs-replay-verification
+```
+
 ## 0.3.2 Owner Web 交易终端（自由模拟）
 
 ```bash
