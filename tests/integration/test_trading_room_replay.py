@@ -182,3 +182,10 @@ def test_gap_rechecks_minimum_tradable_quantity_at_the_next_open(tmp_path: Path)
     assert advanced["cash_units"] == INITIAL_CASH
     assert advanced["fills"] == []
     assert "不足 0.001 BTC" in advanced["notice"]
+
+
+def test_load_bars_reports_an_unclosed_csv_header_as_an_input_error(tmp_path: Path) -> None:
+    path = tmp_path / "malformed-header.csv"
+    path.write_text('"' + HEADER, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"malformed-header\.csv 第 1 行"):
+        load_bars(path)

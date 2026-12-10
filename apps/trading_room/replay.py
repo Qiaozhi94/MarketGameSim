@@ -65,9 +65,9 @@ def load_bars(path: Path, *, period_seconds: int = MINUTE) -> tuple[Bar, ...]:
     bars = []
     with path.open(encoding="utf-8", newline="") as source:
         reader = csv.DictReader(source, strict=True)
-        if reader.fieldnames != COLUMNS:
-            raise ValueError(f"{path.name} 的列必须是 {','.join(COLUMNS)}")
         try:
+            if reader.fieldnames != COLUMNS:
+                raise ValueError(f"列必须是 {','.join(COLUMNS)}")
             for row in reader:
                 if None in row or any(value is None for value in row.values()):
                     raise ValueError("列数不正确")
@@ -82,7 +82,7 @@ def load_bars(path: Path, *, period_seconds: int = MINUTE) -> tuple[Bar, ...]:
                 volume = _units(row["volume"], VOLUME_UNITS_PER_BTC)
                 bars.append(Bar(start, start + period_seconds, opening, high, low, closing, volume))
         except (ValueError, csv.Error, InvalidOperation) as exc:
-            raise ValueError(f"{path.name} 第 {reader.line_num} 行：{exc}") from exc
+            raise ValueError(f"{path.name} 第 {max(reader.line_num, 1)} 行：{exc}") from exc
     if not bars:
         raise ValueError(f"{path.name} 没有行情数据")
     return tuple(bars)
