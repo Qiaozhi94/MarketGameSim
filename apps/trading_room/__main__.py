@@ -81,17 +81,18 @@ def main() -> None:
     parser.add_argument("--hours", type=Path, required=True, help="冻结的小时 OHLCV CSV")
     parser.add_argument("--days", type=Path, required=True, help="冻结的日 OHLCV CSV")
     parser.add_argument("--warmup", type=int, default=144, help="开局前已收盘的分钟数")
-    parser.add_argument("--symbol", default="BTC/USDT", help="结算时公布的标的")
     parser.add_argument("--port", type=int, default=8794)
     args = parser.parse_args()
 
     try:
+        minutes = load_bars(args.csv)
+        if len(minutes) - args.warmup != 52:
+            raise ValueError("分钟 CSV 必须包含预热数据和恰好 52 根回放 K 线")
         session = ReplaySession(
-            load_bars(args.csv),
+            minutes,
             warmup=args.warmup,
             hours=load_bars(args.hours, period_seconds=3600),
             days=load_bars(args.days, period_seconds=86_400),
-            symbol=args.symbol,
         )
         server = create_server(session, args.port)
     except (OSError, ValueError) as exc:
