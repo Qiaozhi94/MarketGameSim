@@ -27,6 +27,8 @@ packages = ["src/market_game_sim"]
 [tool.pytest.ini_options]
 addopts = "-ra --strict-markers"
 testpaths = ["tests"]
+# 应用源码从仓库启动，pytest 控制台入口也要能导入 apps。
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100
