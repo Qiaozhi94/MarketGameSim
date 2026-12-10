@@ -31,7 +31,7 @@
   链接/所有权校验、pytest、ruff check、ruff format check，失败即返回非零。
 - **推送后确认 CI**：`git push` 后用 `gh run watch <run-id> --exit-status` 确认当前
   HEAD 的全部必需 CI job 全绿。当前为 **4 个**（`.github/workflows/ci.yml` 是唯一真源）：
-  真源与生命周期校验、`ruff`、`pytest 3.14`、H1 interactive (Windows)。
+  真源与生命周期校验、`ruff`、`pytest (3.14)`、H1 interactive (Windows)。
 - **每次修复补回归测试**：同一提交内为修复的行为补正反两面的仓库内测试；已知但暂不
   修复的缺口用 `pytest.mark.xfail(strict=True)` 标记并写明原因。
 - **安全校验降级必须声明**：若「失败即拒绝」改为「仅警告/仅记录」，必须在提交信息或
