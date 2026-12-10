@@ -38,9 +38,10 @@ target-version = "py314"
 # 历史原样性。ruff check（lint）本身不处理markdown，这条只影响 format。
 extend-exclude = ["*.md"]
 
+[tool.ruff.per-file-target-version]
+# 保持冻结研究证据绑定的源码字节和原会话导出脚本的格式。
+"src/market_game_sim/**/*.py" = "py311"
+"tools/export_conversations.py" = "py311"
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
-
-[tool.ruff.lint.per-file-ignores]
-# 冻结的研究证据绑定这份源码，保留已有泛型写法，避免风格调整使证据失效。
-"src/market_game_sim/evidence/evidence_guard.py" = ["UP047"]
