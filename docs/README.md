@@ -14,9 +14,10 @@
 | 外生价格锚的候选形态与取舍（**草稿，待裁决**，非决策） | [`docs/research/exogenous-price-anchor-options.md`](research/exogenous-price-anchor-options.md) |
 | 跨 Feature 实现合同 | [`docs/contracts/`](contracts/matching.md) |
 | 长期架构决策（ADR） | [`docs/decisions/`](decisions/000-template.md) |
+| 交易系统研究室的游戏范围与首个里程碑 | [v0.5 版本规格](features/0.5/spec.md) |
 | Feature/里程碑行为与状态 | 对应 `spec.md`（见 [`docs/features/README.md`](features/README.md)） |
 | Feature/里程碑实现方案 | 对应 `design.md`（见 [`docs/features/README.md`](features/README.md)） |
-| requirement owner 与 exit | 对应版本的 `traceability.json`（当前为 [`v0.4`](features/0.4/traceability.json)） |
+| requirement owner 与 exit | 对应版本的 `traceability.json`（[v0.4 研究](features/0.4/traceability.json)、[v0.5 试玩](features/0.5/traceability.json)） |
 | 开发纪律与质量门 | [`docs/SOP.md`](SOP.md) |
 | 当前项目入口和强提醒 | [`CLAUDE.md`](../CLAUDE.md) |
 | 漏洞披露与密钥处置 | [`SECURITY.md`](../SECURITY.md) |

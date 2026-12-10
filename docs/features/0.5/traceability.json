@@ -1,0 +1,49 @@
+{
+  "matrix_version": 1,
+  "statuses": [
+    "owned",
+    "deferred",
+    "removed"
+  ],
+  "tracked_id_families": [
+    "FR"
+  ],
+  "milestones": {
+    "0.5.1": "docs/features/0.5/0.5.1-historical-replay-game"
+  },
+  "requirements": {
+    "FR-801": {
+      "status": "owned",
+      "owners": [
+        {
+          "milestone": "0.5.1",
+          "exits": [
+            "E1"
+          ]
+        }
+      ]
+    },
+    "FR-802": {
+      "status": "owned",
+      "owners": [
+        {
+          "milestone": "0.5.1",
+          "exits": [
+            "E1"
+          ]
+        }
+      ]
+    },
+    "FR-803": {
+      "status": "owned",
+      "owners": [
+        {
+          "milestone": "0.5.1",
+          "exits": [
+            "E1"
+          ]
+        }
+      ]
+    }
+  }
+}
