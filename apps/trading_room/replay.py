@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from itertools import groupby
 from pathlib import Path
@@ -17,6 +17,8 @@ HOUR = 60 * MINUTE
 DAY = 24 * HOUR
 WEEK = 7 * DAY
 MONDAY = 4 * DAY
+UTC_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+MAX_UTC_TIMESTAMP = (datetime.max.replace(tzinfo=UTC) - UTC_EPOCH) // timedelta(seconds=1)
 VIEW_COUNT = 24
 PRICE_TICKS_PER_USDT = 100
 QUANTITY_UNITS_PER_BTC = 1000
@@ -72,7 +74,9 @@ def load_bars(path: Path, *, period_seconds: int = MINUTE) -> tuple[Bar, ...]:
                 if None in row or any(value is None for value in row.values()):
                     raise ValueError("列数不正确")
                 start = int(row["timestamp"])
-                if start < 0 or start % period_seconds or (bars and bars[-1].end != start):
+                if not 0 <= start <= MAX_UTC_TIMESTAMP - period_seconds:
+                    raise ValueError("时间超出 UTC 日期范围")
+                if start % period_seconds or (bars and bars[-1].end != start):
                     raise ValueError("时间没有按周期对齐，或存在重复或缺档")
                 opening, high, low, closing = [
                     _units(row[name], PRICE_TICKS_PER_USDT) for name in COLUMNS[1:5]
@@ -206,7 +210,7 @@ class ReplaySession:
             "net_pnl_units": net,
             "passed": net > 0 if net is not None else None,
             "symbol": self._symbol if remaining == 0 else None,
-            "historical_start": datetime.fromtimestamp(self._opening, UTC).isoformat()
+            "historical_start": (UTC_EPOCH + timedelta(seconds=self._opening)).isoformat()
             if remaining == 0
             else None,
         }

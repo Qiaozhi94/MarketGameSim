@@ -189,3 +189,9 @@ def test_load_bars_reports_an_unclosed_csv_header_as_an_input_error(tmp_path: Pa
     path.write_text('"' + HEADER, encoding="utf-8")
     with pytest.raises(ValueError, match=r"malformed-header\.csv 第 1 行"):
         load_bars(path)
+
+
+def test_load_bars_rejects_dates_after_the_supported_utc_range(tmp_path: Path) -> None:
+    path = write_history(tmp_path / "unrepresentable.csv", ["253402300800,120,125,118,123,4.5"])
+    with pytest.raises(ValueError, match="时间超出 UTC 日期范围"):
+        load_bars(path)
