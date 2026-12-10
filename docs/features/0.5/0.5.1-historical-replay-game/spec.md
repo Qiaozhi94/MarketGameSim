@@ -3,8 +3,8 @@ kind: milestone
 id: 0.5.1
 parent: v0.5-trading-research-room
 version: "0.5"
-status: code-reviewing
-status_evidence: docs/features/0.5/0.5.1-historical-replay-game/tasks.md
+status: done
+status_evidence: merge a2d0317 + CI 48610519929 passed
 research_claim_status: not-applicable
 research_claim_required: false
 evidence_class: engineering-demonstration
