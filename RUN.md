@@ -1,5 +1,20 @@
 # RUN — 本地运行手册
 
+## 0.5.1 交易系统研究室（真实行情首局）
+
+在仓库根目录运行，传入同一 BTC/USDT 现货的三份本地 CSV，路径按本机替换。
+
+```bash
+PYTHONPATH=src .venv/bin/python -m apps.trading_room /path/to/btcusdt-1m-opening.csv \
+  --hours /path/to/btcusdt-1h-opening.csv \
+  --days /path/to/btcusdt-1d-opening.csv
+```
+
+打开 `http://127.0.0.1:8794`。默认暂停，可以先切换周期看行情，再下单和单步推进。
+首局在 52 个回放分钟后自动平仓结算，结算后可重开。
+[样本来源、冻结区间与校验值](docs/features/0.5/0.5.1-historical-replay-game/design.md#冻结真实样本)。
+按数据窗口提取三份 CSV，分别供分钟、小时、日线聚合使用。
+
 ## 0.3.2 Owner Web 交易终端（自由模拟）
 
 ```bash

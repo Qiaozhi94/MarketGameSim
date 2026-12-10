@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>交易系统研究室</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: dark;
+  font: 15px/1.55 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --page: #101717;
+  --panel: #151e1e;
+  --border: #314141;
+  --text: #edf3ee;
+  --muted: #a4b7b1;
+  --up: #73dbb3;
+  --down: #ff9c94;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); }
+main { width: min(1400px, 100% - 40px); margin: 34px auto; }
+h1, h2, p, dl { margin: 0; }
+h1 { font-size: clamp(26px, 4vw, 40px); letter-spacing: -.04em; }
+h2 { font-size: 16px; }
+header, .controls, .periods, .chart-title, .ticket-actions, .result { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+header, .chart-title, .result { justify-content: space-between; }
+.controls { margin: 20px 0 12px; }
+.clock { margin-right: auto; }
+.muted, small { color: var(--muted); }
+.number, output, dd, table { font-variant-numeric: tabular-nums; }
+button, select { font: inherit; color: var(--text); background: #1c2928; border: 1px solid var(--border); border-radius: 6px; min-height: 36px; padding: 5px 12px; }
+button:not(:disabled), select:not(:disabled) { cursor: pointer; }
+button:not(:disabled):hover { border-color: var(--muted); }
+button:disabled, select:disabled { opacity: .46; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--up); outline-offset: 3px; }
+button[aria-pressed="true"], .primary { background: var(--up); color: #10251c; border-color: var(--up); font-weight: 650; }
+dl { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+dl > div { padding: 12px 16px; }
+dl > div + div { border-left: 1px solid var(--border); }
+dt { color: var(--muted); font-size: 13px; }
+dd { margin: 2px 0 0; font-size: clamp(15px, 2.2vw, 23px); font-weight: 620; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) 288px; gap: 12px; margin-top: 12px; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; min-width: 0; }
+.chart-title { margin-bottom: 4px; }
+.periods { gap: 5px; }
+.periods button { padding-inline: 9px; min-height: 32px; font-size: 13px; }
+canvas { display: block; width: 100%; height: 360px; }
+.ticket { display: flex; flex-direction: column; gap: 12px; }
+.ticket label { display: flex; justify-content: space-between; }
+input[type=range] { width: 100%; margin: 0; accent-color: var(--up); }
+.ticket-actions > button { flex: 1; }
+#sell { color: var(--down); }
+#pending { min-height: 24px; }
+.history { margin-top: 12px; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
+th, td { padding: 7px 12px 7px 0; font-size: 13px; }
+th { color: var(--muted); font-weight: normal; border-bottom: 1px solid var(--border); }
+.result { margin-top: 12px; }
+#net { font-size: 24px; font-weight: 650; }
+.up { color: var(--up); }
+.down, #error { color: var(--down); }
+#error:not(:empty) { margin-top: 10px; }
+[hidden] { display: none; }
+@media (max-width: 800px) {
+  main { width: calc(100% - 24px); margin-top: 20px; }
+  .workspace { grid-template-columns: 1fr; }
+  canvas { height: 300px; }
+}
+@media (max-width: 480px) {
+  dl { grid-template-columns: repeat(2, 1fr); }
+  dl > div:nth-child(3) { border-left: 0; }
+  dl > div:nth-child(n+3) { border-top: 1px solid var(--border); }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>交易系统研究室</h1><p class="muted">历史行情回放 · 现货</p></div>
+    <small id="current-symbol">结算后公布标的和时间</small>
+  </header>
+  <div class="controls" aria-label="回放控制">
+    <p class="clock muted">剩余 <strong id="remaining" class="number">—</strong> 行情分钟</p>
+    <button id="play" disabled>播放</button>
+    <button id="step" disabled>单步 +1 分钟</button>
+    <label for="speed">速度</label>
+    <select id="speed" disabled><option value="1000">1×</option><option value="250">4×</option><option value="84">12×</option></select>
+  </div>
+  <dl aria-label="账户">
+    <div><dt>最新价 · USDT</dt><dd id="quote">—</dd></div>
+    <div><dt>可用资金 · USDT</dt><dd id="cash">—</dd></div>
+    <div><dt>持仓 · BTC</dt><dd id="position">—</dd></div>
+    <div><dt>账户净值 · USDT</dt><dd id="equity">—</dd></div>
+  </dl>
+  <section class="workspace" aria-label="图表与下单">
+    <div class="panel">
+      <div class="chart-title">
+        <h2>价格与成交量</h2>
+        <nav class="periods" aria-label="K 线周期">
+          <button data-period="1m" aria-pressed="true">1 分钟</button>
+          <button data-period="5m" aria-pressed="false">5 分钟</button>
+          <button data-period="1h" aria-pressed="false">1 小时</button>
+          <button data-period="4h" aria-pressed="false">4 小时</button>
+          <button data-period="1w" aria-pressed="false">周线</button>
+        </nav>
+      </div>
+      <canvas id="chart" role="img" aria-label="K 线与成交量图" aria-describedby="chart-state"></canvas>
+      <p id="chart-state" class="muted">正在载入行情…</p>
+    </div>
+    <section class="panel ticket" aria-labelledby="order-title">
+      <h2 id="order-title">市价委托</h2>
+      <small>下根分钟 K 线开盘成交 · 单次手续费 0.10%</small>
+      <label for="size">委托比例 <output id="size-value" for="size">50%</output></label>
+      <input id="size" type="range" min="1" max="100" value="50" disabled>
+      <small>买入使用可用资金比例，卖出使用持仓比例。</small>
+      <div class="ticket-actions">
+        <button id="buy" class="primary" disabled>买入</button>
+        <button id="sell" disabled>卖出</button>
+      </div>
+      <p id="pending" role="status" class="muted"></p>
+      <button id="cancel" disabled>撤单</button>
+    </section>
+  </section>
+  <p id="error" role="alert"></p>
+  <section class="panel result" id="result" aria-live="polite" hidden>
+    <div><h2 id="outcome"></h2><p id="net" class="number"></p></div>
+    <button id="restart" class="primary">重开本局</button>
+  </section>
+  <section class="panel history">
+    <h2>成交记录</h2>
+    <p id="empty-fills" class="muted">暂无成交</p>
+    <div class="table-wrap">
+      <table id="fill-table" hidden>
+        <thead><tr><th>回放分钟</th><th>操作</th><th>价格 · USDT</th><th>数量 · BTC</th><th>手续费 · USDT</th></tr></thead>
+        <tbody id="fills"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+"use strict";
+
+const element = id => document.getElementById(id);
+const chart = element("chart");
+const context = chart.getContext("2d");
+const periodButtons = [...document.querySelectorAll("[data-period]")];
+const quotes = new Intl.NumberFormat("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const amounts = new Intl.NumberFormat("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 5});
+const quantity = new Intl.NumberFormat("zh-CN", {minimumFractionDigits: 3, maximumFractionDigits: 3});
+const volume = new Intl.NumberFormat("zh-CN", {maximumFractionDigits: 4});
+let state;
+let selectedPeriod = "1m";
+let playing = false;
+let busy = false;
+let timer;
+
+function turnLabel(minute) {
+  return minute > 0 ? `+${minute}` : String(minute);
+}
+
+function draw() {
+  if (!state) return;
+  const series = state.charts[selectedPeriod];
+  const bars = series.forming ? [...series.closed, series.forming] : series.closed;
+  const latest = bars.at(-1);
+  element("chart-state").textContent =
+    `${series.closed.length} 根已收盘 · ${series.forming ? "最右侧为形成中 K 线 · " : ""}` +
+    `最新一根收盘或最新价 ${quotes.format(latest.close / 100)} · 量 ${volume.format(latest.volume_units / 1e8)} BTC`;
+  const {width, height} = chart.getBoundingClientRect();
+  const scale = window.devicePixelRatio || 1;
+  chart.width = Math.round(width * scale);
+  chart.height = Math.round(height * scale);
+  context.setTransform(scale, 0, 0, scale, 0, 0);
+
+  const low = Math.min(...bars.map(bar => bar.low));
+  const high = Math.max(...bars.map(bar => bar.high));
+  const maxVolume = Math.max(1, ...bars.map(bar => bar.volume_units));
+  const pad = Math.max(1, (high - low) * 0.07);
+  const top = 19;
+  const bottom = height * 0.72;
+  const volumeBottom = height - 27;
+  const plotEnd = width - 82;
+  const slot = (plotEnd - 8) / bars.length;
+  const candleWidth = Math.max(2, Math.min(slot * 0.58, 20));
+  const y = price => top + (high + pad - price) / (high - low + 2 * pad) * (bottom - top);
+  context.font = "11px system-ui, sans-serif";
+  context.textBaseline = "middle";
+  for (let row = 0; row <= 4; row++) {
+    const level = top + row * (bottom - top) / 4;
+    context.strokeStyle = "#314141";
+    context.beginPath();
+    context.moveTo(0, level);
+    context.lineTo(plotEnd, level);
+    context.stroke();
+    context.fillStyle = "#a4b7b1";
+    context.fillText(quotes.format((high + pad - row * (high - low + 2 * pad) / 4) / 100), plotEnd + 7, level);
+  }
+  context.fillStyle = "#a4b7b1";
+  context.fillText("成交量", plotEnd + 7, bottom + 12);
+  bars.forEach((bar, index) => {
+    const x = 4 + (index + 0.5) * slot;
+    const forming = bar === series.forming;
+    const color = bar.close >= bar.open ? "#73dbb3" : "#ff9c94";
+    const bodyTop = Math.min(y(bar.open), y(bar.close));
+    const bodyHeight = Math.max(1, Math.abs(y(bar.open) - y(bar.close)));
+    const volumeHeight = bar.volume_units / maxVolume * (volumeBottom - bottom - 9);
+    context.strokeStyle = color;
+    context.fillStyle = color;
+    context.beginPath();
+    context.moveTo(x, y(bar.high));
+    context.lineTo(x, y(bar.low));
+    context.stroke();
+    if (forming) {
+      context.setLineDash([3, 2]);
+      context.strokeRect(x - candleWidth / 2, bodyTop, candleWidth, bodyHeight);
+      context.setLineDash([]);
+    } else {
+      context.fillRect(x - candleWidth / 2, bodyTop, candleWidth, bodyHeight);
+    }
+    context.globalAlpha = forming ? 0.23 : 0.48;
+    context.fillRect(x - candleWidth / 2, volumeBottom - volumeHeight, candleWidth, volumeHeight);
+    context.globalAlpha = 1;
+    if (index === 0 || index === Math.floor(bars.length / 2) || index === bars.length - 1) {
+      const label = turnLabel(bar.start_minute);
+      context.fillStyle = "#a4b7b1";
+      context.fillText(label, Math.max(1, x - context.measureText(label).width / 2), height - 13);
+    }
+  });
+  context.fillStyle = "#a4b7b1";
+  context.fillText("相对分钟", plotEnd + 7, height - 13);
+}
+
+function render() {
+  const finished = state.phase === "finished";
+  if (finished) playing = false;
+  element("remaining").textContent = state.remaining;
+  element("quote").textContent = quotes.format(state.last_price_ticks / 100);
+  element("cash").textContent = amounts.format(state.cash_units / 100000);
+  element("position").textContent = quantity.format(state.position_units / 1000);
+  element("equity").textContent = amounts.format(state.equity_units / 100000);
+  element("current-symbol").textContent = finished
+    ? `${state.symbol} · ${state.historical_start.slice(0, 16).replace("T", " ")} UTC 开局`
+    : "结算后公布标的和时间";
+  element("pending").textContent = state.pending
+    ? `待成交 · ${state.pending.side === "buy" ? "买入" : "卖出"} ${state.pending.percent}%`
+    : state.notice || "暂无待成交委托";
+  element("play").textContent = playing ? "暂停" : "播放";
+  element("play").disabled = finished;
+  element("step").disabled = finished || busy || playing;
+  element("speed").disabled = finished;
+  element("size").disabled = finished || busy || Boolean(state.pending);
+  element("buy").disabled = finished || busy || Boolean(state.pending) || state.cash_units === 0;
+  element("sell").disabled = finished || busy || Boolean(state.pending) || state.position_units === 0;
+  element("cancel").disabled = finished || busy || !state.pending;
+
+  element("result").hidden = !finished;
+  element("restart").disabled = busy;
+  if (finished) {
+    const value = state.net_pnl_units / 100000;
+    const lossLabel = value === 0 ? "持平 · 未通关" : "亏损 · 未通关";
+    element("outcome").textContent = state.passed ? "盈利 · 通关" : lossLabel;
+    element("net").textContent = `${value > 0 ? "+" : ""}${amounts.format(value)} USDT`;
+    element("net").className = value > 0 ? "up" : value < 0 ? "down" : "";
+  }
+
+  element("empty-fills").hidden = state.fills.length > 0;
+  element("fill-table").hidden = state.fills.length === 0;
+  const rows = [...state.fills].reverse().map(fill => {
+    const row = document.createElement("tr");
+    const side = fill.side === "buy" ? "买入" : "卖出";
+    for (const value of [
+      turnLabel(fill.market_minute), fill.reason === "settlement" ? "到期平仓" : side,
+      quotes.format(fill.price_ticks / 100), quantity.format(fill.quantity_units / 1000),
+      amounts.format(fill.fee_units / 100000)
+    ]) {
+      row.insertCell().textContent = value;
+    }
+    return row;
+  });
+  element("fills").replaceChildren(...rows);
+  draw();
+}
+
+function schedule() {
+  clearTimeout(timer);
+  if (playing && !busy) {
+    timer = setTimeout(() => send("step"), Number(element("speed").value));
+  }
+}
+
+async function send(action, percent) {
+  if (busy) return;
+  busy = true;
+  clearTimeout(timer);
+  element("error").textContent = "";
+  render();
+  try {
+    const response = await fetch("/api/action", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({action, percent, revision: state.revision})
+    });
+    const payload = await response.json();
+    if (!response.ok) {
+      if (payload.state) state = payload.state;
+      throw new Error(payload.error || "操作失败");
+    }
+    state = payload;
+  } catch (error) {
+    playing = false;
+    element("error").textContent = error.message;
+  } finally {
+    busy = false;
+    render();
+    schedule();
+  }
+}
+
+for (const button of periodButtons) {
+  button.onclick = () => {
+    selectedPeriod = button.dataset.period;
+    for (const option of periodButtons) option.setAttribute("aria-pressed", option === button);
+    draw();
+  };
+}
+element("play").onclick = () => {
+  playing = !playing;
+  render();
+  schedule();
+};
+element("speed").onchange = schedule;
+for (const action of ["step", "cancel", "restart"]) element(action).onclick = () => send(action);
+for (const side of ["buy", "sell"]) element(side).onclick = () => send(side, Number(element("size").value));
+element("size").oninput = () => { element("size-value").textContent = `${element("size").value}%`; };
+new ResizeObserver(draw).observe(chart);
+
+fetch("/api/state").then(response => {
+  if (!response.ok) throw new Error("无法载入回放状态");
+  return response.json();
+}).then(initial => {
+  state = initial;
+  render();
+}).catch(() => {
+  element("error").textContent = "无法载入回放状态，请确认本地服务运行后刷新页面。";
+});
+</script>
+</body>
+</html>

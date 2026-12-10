@@ -12,13 +12,15 @@ G1 已确认。玩家以同一时钟查看五个周期，每个周期默认显�
 
 ## 2. 实现任务
 
-- [ ] T1140 (`AC-801`, `AC-803`) 实现 CSV 与五周期历史覆盖校验、单会话时钟、形成中 K 线聚合、可见状态和重开。verify: `tests/integration/test_trading_room_replay.py`
-- [ ] T1141 (`AC-802`, `AC-803`) 实现现货百分比委托、费用和终点结算，记录直接使用的底座接口。verify: `tests/integration/test_trading_room_replay.py`
-- [ ] T1142 (`AC-801`, `AC-802`, `AC-803`) 实现独立本地终端、五周期切换、默认 24 根已收盘图窗与启动说明。verify: `tests/e2e/test_trading_room_terminal.py`
+- [x] T1140 (`AC-801`, `AC-803`) 实现 CSV 与五周期历史覆盖校验、单会话时钟、形成中 K 线聚合、可见状态和重开。verify: `tests/integration/test_trading_room_replay.py`
+- [x] T1141 (`AC-802`, `AC-803`) 实现现货百分比委托、费用和终点结算，记录直接使用的底座接口。verify: `tests/integration/test_trading_room_replay.py`
+- [x] T1142 (`AC-801`, `AC-802`, `AC-803`) 实现独立本地终端、五周期切换、默认 24 根已收盘图窗与启动说明。verify: `tests/e2e/test_trading_room_terminal.py`
 
 ## 3. 验证与验收任务
 
-- [ ] T1143 [TEST] (`AC-801`, `AC-802`, `AC-803`) 运行会话层契约、五周期去未来、整点收盘和金额回归。verify: `tests/integration/test_trading_room_replay.py`
+RED: 独立测试轨在会话和 HTTP 入口实现前，分别运行两份测试，均因回放模块尚未实现而在收集时报 `ModuleNotFoundError`。
+
+- [x] T1143 [TEST] (`AC-801`, `AC-802`, `AC-803`) 运行会话层契约、五周期去未来、整点收盘和金额回归。verify: `tests/integration/test_trading_room_replay.py`
 - [ ] T1144 [TEST] `[成果门:GAME-R1]` (`AC-801`, `AC-802`, `AC-803`) 用自建离线数据运行可重复的浏览器旅程，再用已冻结真实数据复跑五周期切换、单步跨整点、买、卖、到期结算和重开，记录样本清单、输入哈希、验收命令及输出位置。verify: `tests/e2e/test_trading_room_terminal.py`
 - [ ] T1145 `[状态门]` 核对验收、已知限制和底座接口清单，按项目流程更新里程碑状态。
 

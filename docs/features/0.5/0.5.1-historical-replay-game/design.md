@@ -10,7 +10,7 @@
 
 ## 2. 架构与模块边界
 
-历史数据解析、会话及结算放在 `market_game_sim.game`。浏览器绘图和提交操作，Python 会话裁决资金与结果。现有 `config.types.round_fee` 可直接复用。现有永续账本与撮合入口各自继续服务其对应制度。
+历史数据解析、会话及结算放在 `apps.trading_room`。浏览器绘图和提交操作，Python 会话裁决资金与结果。游戏直接调用 `market_game_sim.config.types.round_fee`（`notional`、`fee_bps`），使用同一个整数手续费进位实现。应用目录位于正式研究证据绑定的 `src/market_game_sim` 源码树之外，便于用现有正式产物回归验证。
 
 ## 3. 数据模型与 Migration
 
