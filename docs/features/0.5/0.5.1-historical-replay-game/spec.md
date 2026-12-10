@@ -3,7 +3,7 @@ kind: milestone
 id: 0.5.1
 parent: v0.5-trading-research-room
 version: "0.5"
-status: doc-reviewing
+status: ready-for-development
 status_evidence: docs/reviews/0.5.md
 research_claim_status: not-applicable
 research_claim_required: false
