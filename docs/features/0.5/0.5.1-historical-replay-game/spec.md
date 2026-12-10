@@ -3,7 +3,7 @@ kind: milestone
 id: 0.5.1
 parent: v0.5-trading-research-room
 version: "0.5"
-status: developing
+status: code-reviewing
 status_evidence: docs/features/0.5/0.5.1-historical-replay-game/tasks.md
 research_claim_status: not-applicable
 research_claim_required: false
