@@ -7,7 +7,7 @@ name = "market-game-sim"
 version = "0.1.0"
 description = "Reproducible multi-agent limit-order-book market simulation"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = ["pyyaml>=6"]
 
 [project.optional-dependencies]
@@ -32,7 +32,7 @@ pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py314"
 # docs/、conversations/ 下的 .md 文件里大量引用/粘贴的代码片段仅供阅读，不是
 # 维护中的源码——用ruff format重排它们既无意义，又会破坏对话存档/复盘报告的
 # 历史原样性。ruff check（lint）本身不处理markdown，这条只影响 format。
@@ -40,3 +40,7 @@ extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# 冻结的研究证据绑定这份源码，保留已有泛型写法，避免风格调整使证据失效。
+"src/market_game_sim/evidence/evidence_guard.py" = ["UP047"]

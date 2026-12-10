@@ -27,6 +27,9 @@
 
 ## 当前规格
 
+- [v0.5 交易系统研究室](docs/features/0.5/README.md)，使用真实历史行情进行一局
+  可重开的现货练习。[本地启动](RUN.md#051-交易系统研究室真实行情首局)。
+
 - [`docs/features/0.4/`](docs/features/0.4/README.md)：**当前规格（draft）**——AI 市场生态与
   L2 交易者策略层。
   - `0.4.1-ai-market-ecology/`：冷启动锚、`TraderStrategy` 策略层、市场质量六项与
