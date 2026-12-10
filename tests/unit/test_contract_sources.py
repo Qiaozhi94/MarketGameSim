@@ -23,6 +23,7 @@ import re
 import sys
 
 import pytest
+import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 VALIDATOR = ROOT / "tools" / "validate_contract_sources.py"
@@ -875,10 +876,20 @@ def test_h2_retrospective_issue_table_is_lossless():
 def test_claude_ci_job_inventory_matches_workflow():
     """新增 CI job 时，开发者入口不能继续给出过期的通过项数量。"""
     guide = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "H1 interactive (Windows)" in guide
-    assert "共 5 个" in guide
-    assert "name: H1 interactive (Windows)" in workflow
+    workflow = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    )
+    jobs = workflow["jobs"]
+    assert jobs["windows-interactive"]["name"] == "H1 interactive (Windows)"
+    assert f"共 {len(jobs)} 个" in guide
+    assert all(job["name"] in guide for job in jobs.values())
+    configured_versions = {
+        step["with"]["python-version"]
+        for job in jobs.values()
+        for step in job["steps"]
+        if step.get("uses", "").startswith("actions/setup-python@")
+    }
+    assert configured_versions == {"3.14"}
 
 
 def test_v2_goal_contract_freezes_the_decisions_design_defers_to_it():
