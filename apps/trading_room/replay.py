@@ -129,12 +129,13 @@ class ReplaySession:
         hours: Sequence[Bar] = (),
         days: Sequence[Bar] = (),
         symbol: str = "BTC/USDT",
+        snapshot_minutes: bool = True,
     ) -> None:
         if warmup is not None and type(warmup) is not int:
             raise ValueError("开局位置必须为已收盘的整分钟数")
         if not minutes:
             raise ValueError("分钟行情为空")
-        self._minutes = tuple(minutes)
+        self._minutes = tuple(minutes) if snapshot_minutes else minutes
         self._hours = tuple(hours)
         self._days = tuple(days)
         self._symbol = symbol
@@ -186,7 +187,8 @@ class ReplaySession:
         ):
             raise ValueError("日线、小时与分钟输入的交界不连续")
         for name, window in self._charts().items():
-            if not window["closed"]:
+            # A short warmup can still supply a genuine forming 15-minute candle.
+            if not window["closed"] and (name != "15m" or window["forming"] is None):
                 raise ValueError(f"{name} 缺少已收盘的开场 K 线")
 
     def _reset(self) -> None:
@@ -206,8 +208,10 @@ class ReplaySession:
         periods = {
             "1m": (MINUTE, visible),
             "5m": (5 * MINUTE, _aggregate(visible, 5 * MINUTE)),
+            "15m": (15 * MINUTE, _aggregate(visible, 15 * MINUTE)),
             "1h": (HOUR, hours),
             "4h": (4 * HOUR, _aggregate(hours, 4 * HOUR)),
+            "1d": (DAY, days),
             "1w": (WEEK, _aggregate(days, WEEK, MONDAY)),
         }
         charts = {}
@@ -244,10 +248,8 @@ class ReplaySession:
             "notice": self._notice,
             "net_pnl_units": net,
             "passed": net > 0 if net is not None else None,
-            "symbol": self._symbol if remaining == 0 else None,
-            "historical_start": (UTC_EPOCH + timedelta(seconds=self._opening)).isoformat()
-            if remaining == 0
-            else None,
+            "symbol": self._symbol,
+            "historical_start": (UTC_EPOCH + timedelta(seconds=self._opening)).isoformat(),
         }
 
     def act(self, revision: int, action: str, percent: int | None = None) -> dict:
@@ -305,7 +307,12 @@ class ReplaySession:
             else:
                 self._notice = "可成交数量不足 0.001 BTC，委托已取消"
         self._cursor += 1
-        if self._cursor == self._end and self._position:
+        if self._cursor == self._end:
+            self._settle(bar)
+
+    def _settle(self, bar: Bar) -> None:
+        self._pending = None
+        if self._position:
             self._fill("sell", self._position, bar.close, bar.end, "settlement")
 
     def _fill(self, side: str, quantity: int, price: int, timestamp: int, reason: str) -> None:

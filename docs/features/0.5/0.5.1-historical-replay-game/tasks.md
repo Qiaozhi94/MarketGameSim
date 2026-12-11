@@ -32,7 +32,7 @@ RED: 独立测试轨在会话和 HTTP 入口实现前，分别运行两份测试
 - 2026-12-11 本机 Chromium 使用 [浏览器验收脚本](../../../../tests/e2e/trading_room_browser.cjs) 分别运行自建行情与 Binance 冻结行情。开局五个周期各 24 根，更换未来分钟的价格和成交量后，五张开局图像逐像素一致。覆盖下单、撤单、单步、播放、暂停、倍速、到期平仓和重开。
 - 真实样本的 1m、1h、1d SHA-256 与[设计冻结清单](design.md#冻结真实样本)全部一致。形成中的 17:00 小时 K 线在开局显示 62,958.02，18:00 后完成收盘并显示 61,358.60。
 - 同一操作为开局买入 50%，下一步卖出 50%，持有剩余仓位至到期。在真实样本依次成交 0.079、0.039、0.040 BTC，重复游玩两次都净亏损 115.99733 USDT，自动判未通关。合成样本同一操作净盈利 531.97463 USDT，两次均通关。金额由 CSV 开、收价格独立计算并与服务端整数结果核对。
-- 浏览器验收命令见[运行手册](../../../../RUN.md#051-交易系统研究室真实行情首局)。输出目录包含 `journey-results.json`、`trading-room-live.png` 和 `trading-room-settled.png`。旧研究沙盘的干净检出交付回归通过。Trade Bots 直接运行对照保留为待测。
+- 浏览器验收见[原型归档与复核](chart-navigation-delta.md#原型归档与复核)。输出目录包含 `journey-results.json`、`trading-room-live.png` 和 `trading-room-settled.png`。旧研究沙盘的干净检出交付回归通过。Trade Bots 直接运行对照保留为待测。
 
 独立检视的四项修复全部复核通过。Python 3.14 全量复验 3597 项通过，2 个既有预期失败，交易簿与账本覆盖率 94.30%。远端主线提交 `a2d0317` 四个 CI 作业通过。[独立检视记录](../../../reviews/0.5.md) · [远端 CI](https://github.com/Qiaozhi94/MarketGameSim/actions/runs/48610519929)
 

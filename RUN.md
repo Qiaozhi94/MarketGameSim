@@ -1,29 +1,41 @@
-# RUN — 本地运行手册
+# RUN — 运行手册
 
-项目使用 Python 3.14。以下命令以仓库根目录的 `.venv` 为例。
+项目使用 Python 3.14。本机命令以仓库根目录的 `.venv` 为例。
 
-## 0.5.1 交易系统研究室（真实行情首局）
+## 加密货币历史行情
 
-在仓库根目录下载并校验扩展版 BTC/USDT 冻结样本，再启动回放。也可传入自己准备的同标的三份 CSV。
+从 NAS 上的 AlphaMill Parquet 快照按需只读取数。快照 `v2026.12.10` 包含 35 个 Binance
+USDT 现货交易对的分钟 K 线、26 个永续合约的资金费率和 25 个永续合约的持仓量。该快照
+的现货行情截至 2026-12-09 23:59 UTC。永续合约回放还需要单独的永续 K 线。
+
+在仓库根目录执行以下命令查看每个交易对的数据覆盖范围、行数和版本摘要。容器执行完即退出。
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m apps.trading_room.freeze_history /tmp/mgs-btc-history
-PYTHONPATH=src .venv/bin/python -m apps.trading_room /tmp/mgs-btc-history/btcusdt-1m-opening.csv \
-  --hours /tmp/mgs-btc-history/btcusdt-1h-opening.csv \
-  --days /tmp/mgs-btc-history/btcusdt-1d-opening.csv
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes nas 'docker run --rm -i --pull=never \
+  --network=none --read-only -e PYTHONDONTWRITEBYTECODE=1 \
+  --mount type=bind,src=/volume1/alphamill-backups/lake,dst=/lake,readonly \
+  --entrypoint python alphamill-collector:391acb3 - \
+  --lake-root /lake --version v2026.12.10 catalog' < apps/market_history.py
 ```
 
-打开 `http://127.0.0.1:8794`。扩展样本每局至少有 4,320 根已收盘分钟 K 线。图窗容量随可用宽度变化，可缩到 0.5 像素柱间距。页面以 60× 自动播放，每秒推进一根真实分钟 K 线，支持暂停和调速。图中可直接拖动，滚轮以指针为中心缩放，双击复位。拖动侧面的价格轴或底部的时间轴可调整对应的比例。
+将上面命令的 `catalog` 换成
+`read ohlcv_1m --pair ETH-USDT --start 2026-12-09T00:00:00Z --end 2026-12-09T00:05:00Z`
+即可输出相应 UTC 半开区间的行情 CSV。`--pair` 可以重复指定，省略时会读取区间内的所有交易对。
+`catalog --verify-files` 逐个校验快照分区的 SHA-256，普通取数只校验区间涉及的分区。
+使用其他服务器时，可在已安装 AlphaMill 的 Python 3.14 环境运行
+`python -m apps.market_history --lake-root <快照目录> --version <版本> catalog`。
 
-一局共 52 根分钟 K 线，到期自动平仓。结算后可重开原片段或随机开始新局。
-用扩展样本复现原验收位置时，加 `--warmup 5364`。[原冻结清单](docs/features/0.5/0.5.1-historical-replay-game/design.md#冻结真实样本)。
+## MarketGameSim 自由回放
 
-使用能解析 `playwright` 模块且已安装 Chromium 的 Node 环境运行自动验收。
-第一个参数是原 196 分钟的冻结样本目录，第二个参数是报告与截图的输出目录。
-可额外指定 `REPLAY_EXTENDED_HISTORY=/tmp/mgs-btc-history` 验证扩展样本的密集图窗。
+使用 AlphaMill 快照 `v2026.12.10` 构建的 BTC/USDT SQLite 索引。首页日线默认显示该快照
+的完整跨度。点「模拟交易」展开持仓和下单区，选定图表上的 K 线之后，才开始回放并开放下单。
+
+在服务器上的 Python 3.14 环境中，准备好只读行情索引后可运行以下命令。服务监听服务器回环地址，
+`MGS_TAILNET_ORIGIN` 与 `MGS_TAILNET_LOGIN` 用于限制经过尾网 HTTPS 入口的访问。
 
 ```bash
-node tests/e2e/trading_room_browser.cjs /path/to/history /tmp/mgs-replay-verification
+PYTHONPATH=src python -m apps.trading_room._archive_runner \
+  --history /path/to/btc-history.sqlite --port 8796
 ```
 
 ## 0.3.2 Owner Web 交易终端（自由模拟）

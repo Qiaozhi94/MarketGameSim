@@ -72,7 +72,8 @@ def test_journey_market_visibility(tmp_path: Path):
         response = conn.getresponse()
         page = response.read().decode("utf-8")
         assert response.status == 200
-        assert "Owner" in page and "MarketGame" in page
+        assert "<title>市场仿真研究终端</title>" in page
+        assert '<span class="logo">市场仿真底座</span>' in page
         conn.close()
 
         view = _get(base, "/api/v1/h2/owner/session")

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>MarketGame · Owner 终端</title><style>
+<title>市场仿真研究终端</title><style>
 :root{--bg:#0b0e11;--panel:#131722;--panel2:#1c2330;--line:#2b3444;--fg:#d7dee8;--dim:#8b97a8;
 --faint:#5b6676;--green:#2ebd85;--red:#f6465d;--amber:#f0b90b;--mono:ui-monospace,monospace}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);
@@ -49,7 +49,7 @@ body.collect .free-only{display:none !important}
 #abort-row{display:flex;gap:8px;margin-top:10px}
 .empty{color:var(--faint);padding:8px 0}
 </style></head><body>
-<div id="topnav"><span class="sim-badge" id="stage-badge">SIM</span><span class="logo">MarketGame</span>
+<div id="topnav"><span class="sim-badge" id="stage-badge">SIM</span><span class="logo">市场仿真底座</span>
 <nav><span data-view="trade" class="v-on">交易</span><span data-view="assets">资产</span></nav></div>
 <main id="terminal">
   <div class="col">
@@ -125,12 +125,14 @@ window.CandlestickChart = class CandlestickChart {
     defaultCount = Infinity,
     priceLabel = String,
     timeLabel = String,
+    tickLabel = timeLabel,
     timeUnit = 1,
     volumeLabel = String,
-    onDraw = () => {},
     emptyLabel = "",
+    formingLabel = "",
     legend,
     followButton,
+    attributionFooter,
     colors = {}
   } = {}) {
     const library = window.LightweightCharts;
@@ -146,8 +148,8 @@ window.CandlestickChart = class CandlestickChart {
     this.volumeLabel = volumeLabel;
     this.legend = legend;
     this.followButton = followButton;
-    this.onDraw = onDraw;
     this.emptyLabel = emptyLabel;
+    this.formingLabel = formingLabel;
     const attribution = document.createElement("small");
     attribution.className = "chart-attribution";
     const source = document.createElement("a");
@@ -156,7 +158,8 @@ window.CandlestickChart = class CandlestickChart {
     source.rel = "noopener noreferrer";
     source.textContent = "TradingView Lightweight Charts™ · Copyright (с) 2025 TradingView, Inc.";
     attribution.appendChild(source);
-    container.after(attribution);
+    if (attributionFooter) attributionFooter.append(attribution);
+    else container.after(attribution);
     this.bars = [];
     this.byTime = new Map();
     this.needsReset = true;
@@ -166,7 +169,7 @@ window.CandlestickChart = class CandlestickChart {
       layout: {
         background: {type: library.ColorType.Solid, color: palette.background},
         textColor: palette.text,
-        attributionLogo: true,
+        attributionLogo: !attributionFooter,
         panes: {separatorColor: palette.grid, separatorHoverColor: palette.text}
       },
       grid: {vertLines: {color: palette.grid}, horzLines: {color: palette.grid}},
@@ -176,7 +179,7 @@ window.CandlestickChart = class CandlestickChart {
         timeVisible: true,
         minBarSpacing: 0.5,
         rightOffset: 2,
-        tickMarkFormatter: time => this.timeLabel(this.fromTimestamp(time))
+        tickMarkFormatter: (time, type) => tickLabel(this.fromTimestamp(time), type)
       },
       localization: {
         priceFormatter: priceLabel,
@@ -344,9 +347,9 @@ window.CandlestickChart = class CandlestickChart {
       if (this.legend) this.legend.textContent = candle ? [
         this.timeLabel(candle.time), "开 " + this.priceLabel(candle.open), "高 " + this.priceLabel(candle.high),
         "低 " + this.priceLabel(candle.low), "收 " + this.priceLabel(candle.close),
-        "量 " + this.volumeLabel(candle.volume)
-      ].join(" · ") : this.emptyLabel;
-      if (visible.length) this.onDraw(visible);
+        "量 " + this.volumeLabel(candle.volume),
+        candle.forming && this.formingLabel
+      ].filter(Boolean).join(" · ") : this.emptyLabel;
     });
   }
 };

@@ -198,8 +198,8 @@ def test_http_routes_serve_terminal_and_api(owner_server):
     conn.request("GET", "/")
     page = conn.getresponse().read().decode("utf-8")
     conn.close()
-    assert "Owner" in page
-    assert "MarketGame" in page
+    assert "<title>市场仿真研究终端</title>" in page
+    assert '<span class="logo">市场仿真底座</span>' in page
     view = _get(base, "/api/v1/h2/owner/session")
     assert view["stage"] == "free"
     assert "klines" in view["market"]

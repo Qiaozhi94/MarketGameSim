@@ -3,152 +3,379 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>交易系统研究室</title>
-<link rel="icon" href="data:,">
+<title>MarketGameSim</title>
+<link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAJ0lEQVR4nGOQVjEiCTHQRMOs4/8haChpQFYxUBrwqBi+GohHJGsAAJUEAhUIw3wiAAAAAElFTkSuQmCC">
 <style>
 :root {
   color-scheme: dark;
-  font: 15px/1.55 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --page: #101717;
-  --panel: #151e1e;
-  --border: #314141;
-  --text: #edf3ee;
-  --muted: #a4b7b1;
-  --up: #73dbb3;
-  --down: #ff9c94;
+  font: 13px/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --page: #0b0e11;
+  --panel: #131722;
+  --raised: #1c2330;
+  --border: #2b3444;
+  --grid: #202836;
+  --text: #d7dee8;
+  --muted: #8b97a8;
+  --accent: #f0b90b;
+  --replay-blue: #4788ff;
+  --up: #2ebd85;
+  --down: #f6465d;
+  --ink: #0b0e11;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--text); }
-main { width: calc(100% - 40px); margin: 34px auto; }
-h1, h2, p, dl { margin: 0; }
-h1 { font-size: clamp(26px, 4vw, 40px); letter-spacing: -.04em; }
-h2 { font-size: 16px; }
-header, .controls, .periods, .chart-title, .ticket-actions, .result { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-header, .chart-title, .result { justify-content: space-between; }
-.controls { margin: 20px 0 12px; }
-.clock { margin-right: auto; }
+main {
+  display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh;
+  padding: 0 8px 8px;
+}
+h1, h2, p, dl, dd { margin: 0; }
+h1 { font-size: 21px; line-height: 1.1; font-weight: 720; letter-spacing: -.04em; }
+h2 { font-size: 14px; font-weight: 650; }
 .muted, small { color: var(--muted); }
-.number, output, dd, table { font-variant-numeric: tabular-nums; }
-button, select { font: inherit; color: var(--text); background: #1c2928; border: 1px solid var(--border); border-radius: 6px; min-height: 36px; padding: 5px 12px; }
+.number, output, dd, td { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+button, select {
+  min-height: 34px; padding: 5px 12px; border: 1px solid var(--border); border-radius: 5px;
+  background: var(--raised); color: var(--text); font: inherit; font-size: 13px; font-weight: 550;
+  transition: background-color .14s, border-color .14s;
+}
 button:not(:disabled), select:not(:disabled) { cursor: pointer; }
-button:not(:disabled):hover { border-color: var(--muted); }
-button:disabled, select:disabled { opacity: .46; }
-button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--up); outline-offset: 3px; }
-button[aria-pressed="true"], .primary { background: var(--up); color: #10251c; border-color: var(--up); font-weight: 650; }
-dl { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
-dl > div { padding: 12px 16px; }
-dl > div + div { border-left: 1px solid var(--border); }
-dt { color: var(--muted); font-size: 13px; }
-dd { margin: 2px 0 0; font-size: clamp(15px, 2.2vw, 23px); font-weight: 620; }
-.workspace { display: grid; grid-template-columns: minmax(0, 1fr) 288px; gap: 12px; margin-top: 12px; }
-.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; min-width: 0; }
-.chart-title { margin-bottom: 4px; }
-.periods { gap: 5px; }
-.periods button { padding-inline: 9px; min-height: 32px; font-size: 13px; }
-#chart { width: 100%; height: clamp(360px, 48vh, 640px); }
-.chart-attribution a { color: var(--muted); font-size: 11px; }
-.chart-legend { display: block; min-height: 1.55em; font-size: 12px; }
-.ticket { display: flex; flex-direction: column; gap: 12px; }
-.ticket label { display: flex; justify-content: space-between; }
-input[type=range] { width: 100%; margin: 0; accent-color: var(--up); }
-.ticket-actions > button { flex: 1; }
-#sell { color: var(--down); }
-#pending { min-height: 24px; }
-.history { margin-top: 12px; }
-.table-wrap { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
-th, td { padding: 7px 12px 7px 0; font-size: 13px; }
-th { color: var(--muted); font-weight: normal; border-bottom: 1px solid var(--border); }
-.result { margin-top: 12px; }
-#net { font-size: 24px; font-weight: 650; }
+button:not(:disabled):hover, select:not(:disabled):hover { border-color: var(--muted); }
+button:disabled, select:disabled, input:disabled { opacity: .5; }
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 3px;
+}
+.primary { background: var(--accent); border-color: var(--accent); color: var(--ink); font-weight: 680; }
+.masthead, .brand, .controls, .replay-actions { display: flex; align-items: center; gap: 12px; }
+.masthead { min-height: 52px; padding: 8px 2px; justify-content: space-between; flex-wrap: wrap; }
+.brand-mark {
+  width: 25px; height: 25px; display: grid; grid-template-columns: repeat(3, 3px);
+  align-items: end; justify-content: center; gap: 3px; padding-bottom: 6px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--raised); color: var(--accent);
+}
+.brand-mark i { height: 6px; background: currentColor; border-radius: 1px; }
+.brand-mark i:nth-child(2) { height: 10px; }
+.brand-mark i:nth-child(3) { height: 13px; }
+.controls {
+  justify-content: space-between; flex-wrap: wrap; gap: 8px 14px;
+  margin-inline: -10px; padding: 8px 10px; border-top: 1px solid var(--border);
+}
+.replay-actions { flex: 1; justify-content: center; gap: 4px; flex-wrap: wrap; }
+.clock { color: var(--muted); font-size: 12px; }
+.clock time { color: var(--text); }
+.clock span { margin-inline-start: 6px; }
+.replay-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+#play { min-width: 83px; }
+#play::before, #step::before {
+  content: ""; width: 10px; height: 10px; flex: 0 0 auto; background: currentColor;
+}
+#play[data-mode="play"]::before { clip-path: polygon(0 0, 100% 50%, 0 100%); }
+#play[data-mode="pause"]::before {
+  background: linear-gradient(to right, currentColor 0 3px, transparent 3px 7px, currentColor 7px);
+}
+#play[data-mode="finished"]::before { display: none; }
+#step::before { clip-path: polygon(0 0, 65% 50%, 0 100%, 0 0, 80% 0, 100% 0, 100% 100%, 80% 100%, 80% 0); }
+.account { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.account > div { min-width: 0; padding: 9px 12px; }
+.account > div:last-child { border-left: 1px solid var(--border); }
+dt { color: var(--muted); font-size: 12px; }
+.account dt { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.account-unit { font-size: 10px; }
+.account dd {
+  margin-top: 3px; font-size: 14px; font-weight: 625; overflow-wrap: anywhere;
+  letter-spacing: -.025em;
+}
+.account .account-primary {
+  grid-column: 1 / -1; background: var(--raised); border-radius: 7px 7px 0 0;
+  border-bottom: 1px solid var(--border); box-shadow: inset 2px 0 var(--accent);
+}
+.account-primary dt { font-weight: 650; }
+.account-primary dd { color: var(--accent); font-size: clamp(22px, 1.9vw, 29px); line-height: 1.2; }
+.workspace {
+  --chart-height: clamp(390px, 61vh, 820px);
+  display: grid; grid-template-columns: clamp(200px, 17vw, 250px) minmax(0, 1fr) clamp(258px, 20vw, 300px);
+  grid-template-areas: "market chart order" "market ledger order" ". attribution .";
+  gap: 10px; align-items: start;
+}
+.panel { min-width: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.market-column { grid-area: market; }
+.instrument-list :is(th, td) { padding: 6px 5px; font-size: 11px; }
+.instrument-list :is(th, td):nth-child(n+2) { text-align: right; }
+.instrument-list tr[aria-current="true"] { background: var(--raised); box-shadow: inset 2px 0 var(--accent); }
+.instrument-list tbody th { padding-left: 9px; background: transparent; color: var(--text); }
+.chart-panel { grid-area: chart; padding-inline: 10px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; padding-inline: 10px; border-bottom: 1px solid var(--border); }
+.chart-panel .tabs { margin-inline: -10px; }
+.tabs button { padding-inline: 9px; min-height: 35px; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+.tabs button:hover { color: var(--text); background: var(--raised); }
+.tabs button:is([aria-pressed="true"], [aria-selected="true"]) { box-shadow: inset 0 -2px var(--accent); color: var(--accent); }
+.chart-legend { padding-top: 6px; min-height: 25px; font-size: 12px; }
+.chart-frame { position: relative; }
+#chart { width: 100%; height: var(--chart-height); isolation: isolate; }
+#chart-latest { position: absolute; z-index: 1; right: 84px; bottom: 30px; min-height: 32px; padding: 0 9px; }
+.trade-column { grid-area: order; position: sticky; top: 12px; display: grid; gap: 10px; min-width: 0; }
+.panel-heading {
+  min-height: 41px; padding: 8px 14px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.trade-mode { font-size: 12px; color: var(--muted); }
+.ticket-body { display: grid; gap: 11px; padding: 12px; }
+.side-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.side-tabs button { background: transparent; color: var(--muted); }
+#side-buy[aria-pressed="true"] { background: #123a28; border-color: var(--up); color: var(--up); }
+#side-sell[aria-pressed="true"] { background: #3a171e; border-color: var(--down); color: var(--down); }
+.type-line {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding-bottom: 7px; border-bottom: 1px solid var(--border);
+}
+.type-line strong { box-shadow: 0 2px var(--accent); padding: 2px 4px 7px; margin-bottom: -7px; }
+.trade-available > div, .allocation, .ticket-status {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.allocation label { font-size: 13px; }
+.size-field { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+#size {
+  width: 76px; min-height: 34px; padding: 5px 8px; border: 1px solid var(--border);
+  border-radius: 5px; background: var(--page); color: var(--text); font-size: 13px;
+}
+#size[aria-invalid="true"] { border-color: var(--down); }
+.order-submit { min-height: 48px; font-size: 14px; font-weight: 700; color: var(--ink); background: var(--up); border-color: var(--up); }
+.order-submit .number { display: block; font-size: 11px; font-weight: 550; }
+.order-submit[data-side="sell"] { background: var(--down); border-color: var(--down); }
+.order-submit:not(:disabled):hover { filter: brightness(1.08); }
+.order-submit:disabled { background: var(--raised); border-color: var(--border); color: var(--muted); }
+.ticket-status { min-height: 52px; padding: 10px 14px; border-top: 1px solid var(--border); }
+#pending { font-size: 12px; }
+#cancel { min-height: 28px; padding: 3px 8px; white-space: nowrap; }
+.ledger { grid-area: ledger; }
 .up { color: var(--up); }
 .down, #error { color: var(--down); }
-#error:not(:empty) { margin-top: 10px; }
+#error:not(:empty) { margin: 0 0 10px; padding: 9px 14px; border: 1px solid var(--border); border-radius: 5px; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
+th, td { padding: 8px 14px; font-size: 13px; }
+th { color: var(--muted); font-size: 12px; font-weight: 550; background: var(--raised); }
+.ledger-unit { font-size: 11px; }
+.ledger-unit::before { content: "· "; }
+th:nth-child(n+3), #fills td:nth-child(n+3) { text-align: right; }
+td { border-top: 1px solid var(--border); }
+.empty-row td { height: 46px; text-align: center; color: var(--muted); }
+.page-footer { grid-area: attribution; text-align: right; }
+.chart-attribution a { color: var(--muted); font-size: 11px; text-underline-offset: 2px; }
 [hidden] { display: none; }
-@media (max-width: 800px) {
-  main { width: calc(100% - 24px); margin-top: 20px; }
-  .workspace { grid-template-columns: 1fr; }
-  #chart { height: 300px; }
+@media (prefers-reduced-motion: reduce) {
+  button, select { transition: none; }
 }
-@media (max-width: 480px) {
-  dl { grid-template-columns: repeat(2, 1fr); }
-  dl > div:nth-child(3) { border-left: 0; }
-  dl > div:nth-child(n+3) { border-top: 1px solid var(--border); }
+@media (max-width: 1100px) {
+  .workspace { grid-template-columns: minmax(0, 1fr) 270px; grid-template-areas: "chart order" "ledger order" "market market" "attribution ."; }
 }
+@media (max-width: 740px) {
+  .workspace { grid-template-columns: 1fr; grid-template-areas: "chart" "order" "ledger" "market" "attribution"; }
+  .trade-column { position: static; }
+  #chart { height: clamp(305px, 48vh, 480px); }
+}
+@media (max-width: 620px) {
+  .masthead { padding-block: 12px; }
+  th, td { padding-inline: 7px; font-size: 12px; }
+  .ledger-unit { display: block; font-size: 10px; }
+  .ledger-unit::before { content: none; }
+}
+@media (max-width: 410px) {
+  .controls { gap: 6px; }
+  .controls .clock { width: 100%; }
+  .tabs button { padding-inline: 7px; }
+}
+
+.mode-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.mode-actions[hidden] { display: none; }
+.mode-actions [aria-pressed="true"] {
+  color: #dce8ff; border-color: var(--replay-blue); background: #23375a;
+}
+.workspace.browsing {
+  flex: 1; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: "chart" "attribution";
+  gap: 4px;
+}
+.workspace.browsing .market-column { display: none; }
+.workspace.browsing .chart-panel {
+  align-self: stretch; display: flex; flex-direction: column; min-height: 320px;
+}
+.workspace.browsing .chart-frame { display: flex; flex: 1; min-height: 0; }
+.workspace.browsing #chart { height: auto; }
+.chart-symbol { display: inline-flex; align-items: center; padding: 5px 9px; }
+.workspace:not(.browsing) .chart-symbol { display: none; }
+@media (max-width: 1100px) {
+  .workspace:not(.browsing) .chart-symbol { display: inline-flex; }
+}
+.chart-frame.picking #chart, .chart-frame.picking #chart * {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M8 16 18 4M16 16 6 4' fill='none' stroke='%23121825' stroke-width='4.4' stroke-linecap='round'/%3E%3Cpath d='M8 16 18 4M16 16 6 4' fill='none' stroke='%23eef4ff' stroke-width='2.2' stroke-linecap='round'/%3E%3Cpath d='M9.5 17.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z' fill='%23121825' stroke='%23eef4ff' stroke-width='1.6'/%3E%3C/svg%3E") 12 12, crosshair !important;
+}
+.pick-overlay {
+  position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 3;
+}
+.pick-shade {
+  position: absolute; inset: 0 0 0 var(--pick-x);
+  background: #0d122054;
+}
+.pick-mark {
+  position: absolute; inset: 0 auto 0 var(--pick-x);
+  width: 2px; background: var(--replay-blue);
+}
+.pick-label {
+  position: absolute; left: clamp(83px, var(--pick-x), calc(100% - 83px)); bottom: 0;
+  transform: translateX(-50%); padding: 2px 7px; border-radius: 3px;
+  white-space: nowrap; background: #2859b4; color: #fff; font-size: 11px;
+}
+dialog.panel {
+  width: min(390px, calc(100% - 24px)); padding: 18px;
+  color: var(--text);
+}
+dialog::backdrop { background: #0b0e1180; }
+dialog p { margin: 8px 0 16px; }
 </style>
 </head>
 <body>
 <main>
-  <header>
-    <div><h1>交易系统研究室</h1><p class="muted">历史行情回放 · 现货</p></div>
-    <small id="current-symbol">结算后公布标的和时间</small>
+  <header class="masthead">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <h1>MarketGameSim</h1>
+    </div>
+    <nav id="entry-modes" class="mode-actions" aria-label="交易模式" hidden>
+      <button id="simulate" type="button" aria-pressed="false">模拟交易</button>
+      <button id="research" type="button">交易研究</button>
+    </nav>
   </header>
-  <div class="controls" aria-label="回放控制">
-    <p class="clock muted">剩余 <strong id="remaining" class="number">—</strong> 行情分钟</p>
-    <button id="play" disabled>播放</button>
-    <button id="step" disabled>单步 +1 分钟</button>
-    <label for="speed">速度</label>
-    <select id="speed" disabled>
-      <option value="60000">1×</option><option value="5000">12×</option>
-      <option value="1000" selected>60×</option><option value="250">240×</option>
-      <option value="100">600×</option>
-    </select>
-  </div>
-  <dl aria-label="账户">
-    <div><dt>最新价 · USDT</dt><dd id="quote">—</dd></div>
-    <div><dt>可用资金 · USDT</dt><dd id="cash">—</dd></div>
-    <div><dt>持仓 · BTC</dt><dd id="position">—</dd></div>
-    <div><dt>账户净值 · USDT</dt><dd id="equity">—</dd></div>
-  </dl>
-  <section class="workspace" aria-label="图表与下单">
-    <div class="panel">
-      <div class="chart-title">
-        <h2>价格与成交量</h2>
-        <nav class="periods" aria-label="K 线周期">
-          <button data-period="1m" aria-pressed="true">1 分钟</button>
-          <button data-period="5m" aria-pressed="false">5 分钟</button>
-          <button data-period="1h" aria-pressed="false">1 小时</button>
-          <button data-period="4h" aria-pressed="false">4 小时</button>
-          <button data-period="1w" aria-pressed="false">周线</button>
-        </nav>
-      </div>
-      <output id="chart-legend" class="chart-legend muted number"></output>
-      <div id="chart" role="img" aria-label="K 线与成交量图" aria-describedby="chart-state chart-controls"></div>
-      <p id="chart-state" class="muted">正在载入行情…</p>
-      <small id="chart-controls">滚轮缩放 · 拖动平移 · 双击复位</small>
-      <button id="chart-latest" type="button" hidden>回到最新</button>
-    </div>
-    <section class="panel ticket" aria-labelledby="order-title">
-      <h2 id="order-title">市价委托</h2>
-      <small>下根分钟 K 线开盘成交 · 单次手续费 0.10%</small>
-      <label for="size">委托比例 <output id="size-value" for="size">50%</output></label>
-      <input id="size" type="range" min="1" max="100" value="50" disabled>
-      <small>买入使用可用资金比例，卖出使用持仓比例。</small>
-      <div class="ticket-actions">
-        <button id="buy" class="primary" disabled>买入</button>
-        <button id="sell" disabled>卖出</button>
-      </div>
-      <p id="pending" role="status" class="muted"></p>
-      <button id="cancel" disabled>撤单</button>
-    </section>
-  </section>
+  <dialog id="research-dialog" class="panel" aria-labelledby="research-title">
+    <h2 id="research-title">交易研究</h2>
+    <p>研究关卡正在设计。</p>
+    <form method="dialog"><button type="submit">关闭</button></form>
+  </dialog>
   <p id="error" role="alert"></p>
-  <section class="panel result" id="result" aria-live="polite" hidden>
-    <div><h2 id="outcome"></h2><p id="net" class="number"></p></div>
-    <div class="ticket-actions">
-      <button id="restart">重开本局</button>
-      <button id="randomize" class="primary" hidden>随机新局</button>
+  <section id="workspace" class="workspace browsing" aria-label="图表与下单">
+    <aside class="panel market-column" aria-label="行情">
+      <div class="panel-heading"><h2>交易对象</h2><small>USDT</small></div>
+      <div class="table-wrap">
+        <table class="instrument-list" aria-label="交易对象">
+          <thead><tr><th scope="col">标的</th><th scope="col">最新价</th><th scope="col">涨跌</th><th scope="col">涨跌%</th></tr></thead>
+          <tbody>
+            <tr aria-current="true">
+              <th id="active-instrument" scope="row">—</th>
+              <td id="quote">—</td><td id="round-delta">—</td><td id="round-change">—</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </aside>
+    <div class="panel chart-panel">
+      <nav class="tabs" aria-label="K 线周期">
+        <strong id="chart-symbol" class="chart-symbol">BTC/USDT</strong>
+        <button data-period="1m" aria-pressed="true">1 分钟</button>
+        <button data-period="5m" aria-pressed="false">5 分钟</button>
+        <button data-period="15m" aria-pressed="false">15 分钟</button>
+        <button data-period="1h" aria-pressed="false">1 小时</button>
+        <button data-period="4h" aria-pressed="false">4 小时</button>
+        <button data-period="1d" aria-pressed="false">日线</button>
+        <button data-period="1w" aria-pressed="false">周线</button>
+      </nav>
+      <div id="chart-legend" class="chart-legend muted number">正在载入行情…</div>
+      <div id="chart-frame" class="chart-frame">
+        <div id="chart" role="img" aria-label="K 线与成交量图" aria-describedby="chart-legend"></div>
+        <div id="pick-overlay" class="pick-overlay" aria-hidden="true" hidden>
+          <div class="pick-shade"></div><div class="pick-mark"></div>
+          <time id="pick-label" class="pick-label number"></time>
+        </div>
+        <button id="chart-latest" type="button" aria-label="回到最新" title="回到最新" hidden>»</button>
+      </div>
+      <div id="replay-controls" class="controls" role="group" aria-label="回放控制" hidden>
+        <div class="replay-actions">
+          <button id="play" class="primary" data-mode="play" disabled>播放</button>
+          <button id="step" title="暂停后点击，推进一根 K 线" disabled>下一根</button>
+          <select id="speed" aria-label="回放速度" hidden>
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+          </select>
+          <button id="finish-replay" type="button" hidden>结束回放</button>
+        </div>
+        <p class="clock"><time id="replay-clock" class="number">—</time><span>UTC+8</span></p>
+      </div>
     </div>
-  </section>
-  <section class="panel history">
-    <h2>成交记录</h2>
-    <p id="empty-fills" class="muted">暂无成交</p>
-    <div class="table-wrap">
-      <table id="fill-table" hidden>
-        <thead><tr><th>回放分钟</th><th>操作</th><th>价格 · USDT</th><th>数量 · BTC</th><th>手续费 · USDT</th></tr></thead>
-        <tbody id="fills"></tbody>
-      </table>
+    <div id="trade-column" class="trade-column" hidden>
+      <dl class="panel account" aria-label="账户">
+        <div class="account-primary"><dt>可用资金 <span class="account-unit">USDT</span></dt><dd id="cash">—</dd></div>
+        <div><dt>持仓 <span class="account-unit">BTC</span></dt><dd id="position">—</dd></div>
+        <div><dt>账户净值 <span class="account-unit">USDT</span></dt><dd id="equity">—</dd></div>
+      </dl>
+      <section id="trade-ticket" class="panel ticket" aria-labelledby="order-title">
+        <div class="panel-heading">
+          <h2 id="order-title">下单</h2>
+          <span class="trade-mode">现货</span>
+        </div>
+        <div class="ticket-body">
+          <div class="side-tabs" role="group" aria-label="交易方向">
+            <button id="side-buy" type="button" data-side="buy" aria-pressed="true">买入</button>
+            <button id="side-sell" type="button" data-side="sell" aria-pressed="false">卖出</button>
+          </div>
+          <div class="type-line"><strong>市价</strong><small>参考价 <span id="order-quote" class="number">—</span></small></div>
+          <dl class="trade-available">
+            <div><dt id="available-label">可用资金</dt><dd id="order-available">—</dd></div>
+          </dl>
+          <div class="allocation">
+            <label for="size">委托比例</label>
+            <div class="size-field">
+              <input id="size" class="number" type="number" min="1" max="100" step="1" inputmode="numeric" value="50" required disabled>
+              <span aria-hidden="true">%</span>
+            </div>
+          </div>
+          <button id="submit-order" class="order-submit" type="button" data-side="buy" disabled>
+            <span id="submit-label">买入 BTC</span>
+            <span id="order-sizing" class="number" hidden></span>
+          </button>
+        </div>
+        <div class="ticket-status">
+          <p id="pending" role="status" class="muted"></p>
+          <button id="cancel" disabled>撤单</button>
+        </div>
+      </section>
     </div>
+    <section id="trade-ledger" class="panel ledger" aria-label="交易记录" hidden>
+      <div class="tabs" role="tablist" aria-label="交易记录">
+        <button id="tab-position" type="button" role="tab" aria-selected="true" aria-controls="pane-position">当前持仓 <span id="position-count" class="number">0</span></button>
+        <button id="tab-orders" type="button" role="tab" aria-selected="false" aria-controls="pane-orders" tabindex="-1">当前委托 <span id="order-count" class="number">0</span></button>
+        <button id="tab-fills" type="button" role="tab" aria-selected="false" aria-controls="pane-fills" tabindex="-1">成交记录</button>
+      </div>
+      <div id="pane-position" class="table-wrap" role="tabpanel" aria-labelledby="tab-position">
+        <table aria-label="当前持仓">
+          <thead><tr><th scope="col">资产</th><th scope="col">持有数量</th><th scope="col">最新价 <span class="ledger-unit">USDT</span></th><th scope="col">市值 <span class="ledger-unit">USDT</span></th></tr></thead>
+          <tbody id="empty-position" class="empty-row"><tr><td colspan="4">暂无持仓</td></tr></tbody>
+          <tbody id="holding" hidden><tr><td>BTC</td><td id="holding-qty"></td><td id="holding-quote"></td><td id="holding-value"></td></tr></tbody>
+        </table>
+      </div>
+      <div id="pane-orders" class="table-wrap" role="tabpanel" aria-labelledby="tab-orders" hidden>
+        <table aria-label="当前委托">
+          <thead><tr><th scope="col">方向</th><th scope="col">类型</th><th scope="col">比例</th><th scope="col">状态</th></tr></thead>
+          <tbody id="empty-orders" class="empty-row"><tr><td colspan="4">暂无委托</td></tr></tbody>
+          <tbody id="open-order" hidden><tr><td id="open-side"></td><td>市价</td><td id="open-size"></td><td>待成交</td></tr></tbody>
+        </table>
+      </div>
+      <div id="pane-fills" class="table-wrap" role="tabpanel" aria-labelledby="tab-fills" hidden>
+        <table aria-label="成交记录">
+          <thead>
+            <tr>
+              <th scope="col">回放分钟</th><th scope="col">操作</th>
+              <th scope="col">价格 <span class="ledger-unit">USDT</span></th>
+              <th scope="col">数量 <span class="ledger-unit">BTC</span></th>
+              <th scope="col">手续费 <span class="ledger-unit">USDT</span></th>
+            </tr>
+          </thead>
+          <tbody id="empty-fills" class="empty-row"><tr><td colspan="5">暂无成交</td></tr></tbody>
+          <tbody id="fills"></tbody>
+        </table>
+      </div>
+    </section>
+    <footer id="chart-attribution" class="page-footer"></footer>
   </section>
 </main>
 <script src="/candlestick-chart.js"></script>
@@ -157,43 +384,85 @@ th { color: var(--muted); font-weight: normal; border-bottom: 1px solid var(--bo
 
 const element = id => document.getElementById(id);
 const periodButtons = [...document.querySelectorAll("[data-period]")];
+const sideButtons = [...document.querySelectorAll(".side-tabs button")];
+const ledgerTabs = [...document.querySelectorAll('[role="tab"]')];
 const quotes = new Intl.NumberFormat("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const priceChange = new Intl.NumberFormat("zh-CN", {
+  minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero"
+});
 const amounts = new Intl.NumberFormat("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 5});
 const quantity = new Intl.NumberFormat("zh-CN", {minimumFractionDigits: 3, maximumFractionDigits: 3});
 const volume = new Intl.NumberFormat("zh-CN", {maximumFractionDigits: 4});
+const percentage = new Intl.NumberFormat("zh-CN", {
+  style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero"
+});
+const theme = getComputedStyle(document.documentElement);
+const {TickMarkType} = window.LightweightCharts;
+const UTC_PLUS_EIGHT = 8 * 60 * 60;
 let state;
 let selectedPeriod = "1m";
+let selectedSide = "buy";
 let playing = false;
 let pausePending = false;
-let busy = false;
+let inFlightAction = null;
 let timer;
+let mode = "loading";
+let browsePage;
+let paginating = false;
+let loadSequence = 0;
+let selecting = false;
+let starting = false;
+const stepLabels = {"1m": "下一分钟", "5m": "下一个 5 分钟", "15m": "下一个 15 分钟",
+  "1h": "下一小时", "4h": "下一个 4 小时", "1d": "下一日", "1w": "下一周"};
 
 const replayChart = new window.CandlestickChart(element("chart"), {
-  timeUnit: 60,
   priceLabel: price => quotes.format(price),
-  volumeLabel: value => volume.format(value),
+  volumeLabel: value => volume.format(value) + " BTC",
   legend: element("chart-legend"),
+  formingLabel: "未收盘",
   followButton: element("chart-latest"),
-  timeLabel: minute => minute > 0 ? "+" + minute : String(minute),
-  onDraw: bars => {
-    const latest = bars.at(-1);
-    const formingLabel = latest.forming ? "最右侧为形成中 K 线 · " : "";
-    element("chart-state").textContent = (bars.length - Number(latest.forming)) +
-      " 根已收盘 · " + formingLabel + "图窗末根价格 " + quotes.format(latest.close) +
-      " · 量 " + volume.format(latest.volume) + " BTC";
+  attributionFooter: element("chart-attribution"),
+  timeLabel: beijingTime,
+  tickLabel: axisTime,
+  colors: {
+    background: theme.getPropertyValue("--panel").trim(),
+    grid: theme.getPropertyValue("--grid").trim(),
+    text: theme.getPropertyValue("--muted").trim(),
+    up: theme.getPropertyValue("--up").trim(),
+    down: theme.getPropertyValue("--down").trim()
   }
 });
+replayChart.scale.applyOptions({lockVisibleTimeRangeOnResize: true});
 
 function turnLabel(minute) {
   return minute > 0 ? "+" + minute : String(minute);
 }
 
+function beijingTime(timestamp) {
+  const [date, time] = new Date((timestamp + UTC_PLUS_EIGHT) * 1000).toISOString().split("T");
+  return date + " " + time.slice(0, 5);
+}
+
+function axisTime(timestamp, type) {
+  const [date, time] = beijingTime(timestamp).split(" ");
+  if (type === TickMarkType.Year) return date.slice(0, -6).replace(/^\+/, "");
+  if (type === TickMarkType.Month || type === TickMarkType.DayOfMonth || time === "00:00") return date.slice(-5);
+  return time;
+}
+
 function draw() {
+  if (mode === "browse") {
+    if (browsePage) replayChart.setData(browsePage.bars.map(([time, , open, high, low, close, units]) => ({
+      time, open: open / 100, high: high / 100, low: low / 100, close: close / 100, volume: units / 1e8
+    })));
+    return;
+  }
   if (!state) return;
+  const opening = Date.parse(state.historical_start) / 1000;
   const series = state.charts[selectedPeriod];
   const history = series.forming ? [...series.closed, series.forming] : series.closed;
   replayChart.setData(history.map(bar => ({
-    time: bar.start_minute,
+    time: opening + bar.start_minute * 60,
     open: bar.open / 100,
     high: bar.high / 100,
     low: bar.low / 100,
@@ -203,69 +472,131 @@ function draw() {
   })));
 }
 
-function render() {
+function tradeLabel(side) {
+  return side === "buy" ? "买入" : "卖出";
+}
+
+function renderMarket() {
+  const reference = state.opening_price_ticks ?? state.bars.at(-1 - state.market_minute).close;
+  const delta = state.last_price_ticks - reference;
+  const changeClass = delta > 0 ? "up" : delta < 0 ? "down" : "";
+  const lastPrice = quotes.format(state.last_price_ticks / 100);
+  element("quote").textContent = lastPrice;
+  element("order-quote").textContent = lastPrice;
+  element("round-delta").textContent = priceChange.format(delta / 100);
+  element("round-delta").className = changeClass;
+  element("round-change").textContent = percentage.format(delta / reference);
+  element("round-change").className = changeClass;
+}
+
+function renderOrder() {
   const finished = state.phase === "finished";
-  if (finished) playing = false;
-  element("remaining").textContent = state.remaining;
-  element("quote").textContent = quotes.format(state.last_price_ticks / 100);
-  element("cash").textContent = amounts.format(state.cash_units / 100000);
-  element("position").textContent = quantity.format(state.position_units / 1000);
-  element("equity").textContent = amounts.format(state.equity_units / 100000);
-  element("current-symbol").textContent = finished
-    ? `${state.symbol} · ${state.historical_start.slice(0, 16).replace("T", " ")} UTC 开局`
-    : "结算后公布标的和时间";
-  element("pending").textContent = state.pending
-    ? `待成交 · ${state.pending.side === "buy" ? "买入" : "卖出"} ${state.pending.percent}%`
-    : state.notice || "暂无待成交委托";
-  element("play").textContent = pausePending ? "暂停中…" : playing ? "暂停" : "播放";
-  element("play").disabled = finished || pausePending;
-  element("step").disabled = finished || busy || playing;
-  element("speed").disabled = finished;
-  element("size").disabled = finished || busy || Boolean(state.pending);
-  element("buy").disabled = finished || busy || Boolean(state.pending) || state.cash_units === 0;
-  element("sell").disabled = finished || busy || Boolean(state.pending) || state.position_units === 0;
-  element("cancel").disabled = finished || busy || !state.pending;
-
-  element("result").hidden = !finished;
-  element("restart").disabled = busy;
-  element("randomize").hidden = !state.can_randomize;
-  element("randomize").disabled = busy;
-  if (finished) {
-    const value = state.net_pnl_units / 100000;
-    const lossLabel = value === 0 ? "持平 · 未通关" : "亏损 · 未通关";
-    element("outcome").textContent = state.passed ? "盈利 · 通关" : lossLabel;
-    element("net").textContent = `${value > 0 ? "+" : ""}${amounts.format(value)} USDT`;
-    element("net").className = value > 0 ? "up" : value < 0 ? "down" : "";
+  const stepping = inFlightAction === "step";
+  const locked = finished || Boolean(state.pending) || (inFlightAction !== null && !stepping);
+  const buying = selectedSide === "buy";
+  const available = buying ? state.cash_units : state.position_units;
+  const format = buying ? amounts : quantity;
+  const units = buying ? 100000 : 1000;
+  const currency = buying ? " USDT" : " BTC";
+  const size = element("size");
+  const percent = size.valueAsNumber;
+  const validSize = Number.isInteger(percent) && percent >= 1 && percent <= 100;
+  element("available-label").textContent = buying ? "可用资金" : "可卖数量";
+  element("order-available").textContent = format.format(available / units) + currency;
+  const sizing = element("order-sizing");
+  sizing.hidden = !validSize;
+  if (validSize) {
+    const cap = Math.floor(available * percent / 100);
+    sizing.textContent = (buying ? "最多 " : "") + format.format(cap / units) + currency;
   }
+  size.disabled = locked;
+  size.setAttribute("aria-invalid", !validSize);
+  for (const button of sideButtons) {
+    button.setAttribute("aria-pressed", button.dataset.side === selectedSide);
+  }
+  const submit = element("submit-order");
+  element("submit-label").textContent = tradeLabel(selectedSide) + " BTC";
+  submit.dataset.side = selectedSide;
+  submit.disabled = locked || !validSize || available === 0;
+  // A step still serializes requests, but needn't change the order button's appearance.
+  submit.setAttribute("aria-disabled", stepping || submit.disabled);
+  element("cancel").disabled = finished || inFlightAction !== null || !state.pending;
+}
 
-  element("empty-fills").hidden = state.fills.length > 0;
-  element("fill-table").hidden = state.fills.length === 0;
-  const rows = [...state.fills].reverse().map(fill => {
+function renderLedger() {
+  const {position_units: position = 0, last_price_ticks: price = 0, equity_units: equity = 0,
+    cash_units: cash = 0, pending = null, fills = []} = state ?? {};
+  const holding = position > 0;
+  element("position-count").textContent = Number(holding);
+  element("empty-position").hidden = holding;
+  element("holding").hidden = !holding;
+  element("holding-qty").textContent = quantity.format(position / 1000);
+  element("holding-quote").textContent = quotes.format(price / 100);
+  element("holding-value").textContent = amounts.format((equity - cash) / 100000);
+  element("order-count").textContent = Number(Boolean(pending));
+  element("empty-orders").hidden = Boolean(pending);
+  element("open-order").hidden = !pending;
+  if (pending) {
+    element("open-side").textContent = tradeLabel(pending.side);
+    element("open-side").className = pending.side === "buy" ? "up" : "down";
+    element("open-size").textContent = pending.percent + "%";
+  }
+  element("empty-fills").hidden = fills.length > 0;
+  const rows = [...fills].reverse().map(fill => {
     const row = document.createElement("tr");
-    const side = fill.side === "buy" ? "买入" : "卖出";
     for (const value of [
-      turnLabel(fill.market_minute), fill.reason === "settlement" ? "到期平仓" : side,
+      turnLabel(fill.market_minute), fill.reason === "settlement" ? "到期平仓" : tradeLabel(fill.side),
       quotes.format(fill.price_ticks / 100), quantity.format(fill.quantity_units / 1000),
       amounts.format(fill.fee_units / 100000)
     ]) {
       row.insertCell().textContent = value;
     }
+    row.cells[1].className = fill.side === "buy" ? "up" : "down";
     return row;
   });
   element("fills").replaceChildren(...rows);
+}
+
+function render() {
+  const finished = state.phase === "finished";
+  if (finished) playing = false;
+  const timestamp = Date.parse(state.historical_start) / 1000 + state.market_minute * 60;
+  const clock = element("replay-clock");
+  clock.dateTime = new Date(timestamp * 1000).toISOString();
+  clock.textContent = beijingTime(timestamp);
+  element("cash").textContent = amounts.format(state.cash_units / 100000);
+  element("position").textContent = quantity.format(state.position_units / 1000);
+  element("equity").textContent = amounts.format(state.equity_units / 100000);
+  element("active-instrument").textContent = state.symbol;
+  element("pending").textContent = state.pending
+    ? `待成交 · ${tradeLabel(state.pending.side)} ${state.pending.percent}%`
+    : state.notice || "暂无待成交委托";
+  const play = element("play");
+  play.textContent = finished ? "回放结束" : pausePending ? "暂停中…" : playing ? "暂停" : "播放";
+  play.dataset.mode = finished ? "finished" : playing ? "pause" : "play";
+  play.disabled = finished || pausePending;
+  const step = element("step");
+  step.disabled = finished || inFlightAction !== null || playing;
+  step.textContent = mode === "legacy" ? "下一分钟" : stepLabels[selectedPeriod];
+  element("finish-replay").disabled = inFlightAction !== null;
+  element("finish-replay").textContent = finished ? "返回行情" : "结束回放";
+
+  renderMarket();
+  renderOrder();
+  renderLedger();
   draw();
 }
 
 function schedule() {
   clearTimeout(timer);
-  if (playing && !busy) {
-    timer = setTimeout(() => send("step"), Number(element("speed").value));
+  if (playing && inFlightAction === null) {
+    timer = setTimeout(() => send("step"), 1000 / Number(element("speed").value));
   }
 }
 
 async function send(action, percent) {
-  if (busy) return;
-  busy = true;
+  if (inFlightAction !== null) return;
+  inFlightAction = action;
   clearTimeout(timer);
   element("error").textContent = "";
   render();
@@ -273,7 +604,8 @@ async function send(action, percent) {
     const response = await fetch("/api/action", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({action, percent, revision: state.revision})
+      body: JSON.stringify({action, percent, revision: state.revision,
+        period: selectedPeriod, replay_id: state.replay_id})
     });
     const payload = await response.json();
     if (!response.ok) {
@@ -281,15 +613,11 @@ async function send(action, percent) {
       throw new Error(payload.error || "操作失败");
     }
     state = payload;
-    if (action === "restart" || action === "randomize") {
-      replayChart.reset();
-      playing = true;
-    }
   } catch (error) {
     playing = false;
     element("error").textContent = error.message;
   } finally {
-    busy = false;
+    inFlightAction = null;
     if (pausePending) {
       playing = false;
       pausePending = false;
@@ -299,16 +627,185 @@ async function send(action, percent) {
   }
 }
 
+function setPeriod(period) {
+  if (selectedPeriod !== period) replayChart.reset();
+  selectedPeriod = period;
+  for (const option of periodButtons) option.setAttribute("aria-pressed", option.dataset.period === period);
+}
+
+function showTrade(show, awaitingCandle = false) {
+  element("workspace").classList.toggle("browsing", !show);
+  for (const id of ["trade-column", "trade-ledger"]) element(id).hidden = !show;
+  element("trade-ticket").inert = awaitingCandle;
+  element("replay-controls").hidden = !show || awaitingCandle;
+  for (const id of ["speed", "finish-replay"]) element(id).hidden = !show || mode === "legacy";
+  element("entry-modes").hidden = show && !awaitingCandle;
+  if (awaitingCandle) {
+    for (const id of ["cash", "position", "equity", "order-quote", "order-available"]) {
+      element(id).textContent = "—";
+    }
+    element("pending").textContent = "";
+    element("order-sizing").hidden = true;
+    element("submit-order").disabled = true;
+    ledgerTabs[0].click();
+    renderLedger();
+  }
+}
+
+function pick(active) {
+  selecting = active;
+  element("simulate").setAttribute("aria-pressed", String(active));
+  element("simulate").textContent = active ? "取消选点" : "模拟交易";
+  element("chart-frame").classList.toggle("picking", active);
+  element("pick-overlay").hidden = true;
+  if (mode === "browse") showTrade(active, active);
+}
+
+async function loadBrowse(period, before) {
+  const previous = browsePage;
+  const sequence = ++loadSequence;
+  if (before === undefined) {
+    browsePage = undefined;
+    element("pick-overlay").hidden = true;
+    element("simulate").disabled = true;
+  }
+  paginating = true;
+  try {
+    const query = new URLSearchParams({period});
+    if (before !== undefined) query.set("before", before);
+    const response = await fetch("/api/history?" + query);
+    if (response.status === 404 && mode === "loading") return false;
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "无法载入历史行情");
+    if (sequence !== loadSequence) return;
+    mode = "browse";
+    const range = before === undefined ? null : replayChart.scale.getVisibleLogicalRange();
+    if (range && payload.bars.length) {
+      browsePage = {...payload, bars: [...payload.bars, ...previous.bars]};
+    } else {
+      browsePage = range ? {...previous, more: payload.more} : payload;
+      replayChart.reset();
+    }
+    element("entry-modes").hidden = false;
+    element("active-instrument").textContent = browsePage.symbol;
+    element("chart-symbol").textContent = browsePage.symbol;
+    const last = browsePage.bars.at(-1);
+    element("quote").textContent = last ? quotes.format(last[5] / 100) : "—";
+    element("round-delta").textContent = "—";
+    element("round-change").textContent = "—";
+    draw();
+    if (range && payload.bars.length) {
+      const added = payload.bars.length;
+      replayChart.scale.setVisibleLogicalRange({from: range.from + added, to: range.to + added});
+    }
+    return true;
+  } finally {
+    if (sequence === loadSequence) {
+      paginating = false;
+      element("simulate").disabled = !browsePage;
+    }
+  }
+}
+
+function showError(error) {
+  element("error").textContent = error.message;
+}
+
+async function browse() {
+  mode = "browse";
+  state = undefined;
+  playing = false;
+  clearTimeout(timer);
+  pick(false);
+  await loadBrowse(selectedPeriod);
+}
+
+async function startReplay(time) {
+  if (!selecting || starting || !browsePage) return;
+  starting = true;
+  element("error").textContent = "";
+  const period = selectedPeriod;
+  try {
+    const response = await fetch("/api/replay", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({period, start: time})
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "无法在此处开始回放");
+    state = payload;
+    mode = "replay";
+    playing = true;
+    selectedSide = "buy";
+    ++loadSequence;
+    paginating = false;
+    pick(false);
+    showTrade(true);
+    replayChart.reset();
+    render();
+    schedule();
+  } catch (error) {
+    showError(error);
+  } finally {
+    starting = false;
+  }
+}
+
+element("simulate").onclick = () => {
+  if (mode === "browse" && !starting) pick(!selecting);
+};
+element("research").onclick = () => element("research-dialog").showModal();
+element("speed").onchange = schedule;
+element("finish-replay").onclick = async () => {
+  if (inFlightAction !== null) return;
+  if (state.phase === "finished") {
+    await browse().catch(showError);
+    return;
+  }
+  playing = false;
+  await send("finish");
+  if (state.phase === "finished") element("finish-replay").textContent = "返回行情";
+};
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && selecting && !starting) pick(false);
+});
+element("chart").addEventListener("pointerleave", () => {
+  element("pick-overlay").hidden = true;
+});
+replayChart.chart.subscribeCrosshairMove(({time, point}) => {
+  const overlay = element("pick-overlay");
+  const x = time === undefined ? null : replayChart.scale.timeToCoordinate(time);
+  if (!selecting || !point || x === null || !replayChart.byTime.has(time)) {
+    overlay.hidden = true;
+    return;
+  }
+  overlay.style.setProperty("--pick-x", x + "px");
+  overlay.style.right = replayChart.candles.priceScale().width() + "px";
+  element("pick-label").textContent = beijingTime(time);
+  overlay.hidden = false;
+});
+replayChart.chart.subscribeClick(({time}) => {
+  if (time !== undefined && replayChart.byTime.has(time)) startReplay(time);
+});
+replayChart.scale.subscribeVisibleLogicalRangeChange(range => {
+  if (mode === "browse" && !paginating && !starting && range?.from < 25 && browsePage?.more) {
+    loadBrowse(selectedPeriod, browsePage.bars[0][0]).catch(showError);
+  }
+});
+
 for (const button of periodButtons) {
   button.onclick = () => {
-    if (selectedPeriod !== button.dataset.period) replayChart.reset();
-    selectedPeriod = button.dataset.period;
-    for (const option of periodButtons) option.setAttribute("aria-pressed", option === button);
-    draw();
+    if (starting || mode === "loading" || selectedPeriod === button.dataset.period) return;
+    setPeriod(button.dataset.period);
+    if (mode === "browse") {
+      loadBrowse(selectedPeriod).catch(showError);
+    } else {
+      render();
+    }
   };
 }
 element("play").onclick = () => {
-  if (playing && busy) {
+  if (playing && inFlightAction !== null) {
     pausePending = true;
   } else {
     playing = !playing;
@@ -316,21 +813,49 @@ element("play").onclick = () => {
   render();
   schedule();
 };
-element("speed").onchange = schedule;
-for (const action of ["step", "cancel", "restart", "randomize"]) element(action).onclick = () => send(action);
-for (const side of ["buy", "sell"]) element(side).onclick = () => send(side, Number(element("size").value));
-element("size").oninput = () => { element("size-value").textContent = `${element("size").value}%`; };
-fetch("/api/state").then(response => {
+for (const action of ["step", "cancel"]) element(action).onclick = () => send(action);
+for (const button of sideButtons) {
+  button.onclick = () => {
+    if (!state) return;
+    selectedSide = button.dataset.side;
+    renderOrder();
+  };
+}
+element("submit-order").onclick = () => send(selectedSide, element("size").valueAsNumber);
+element("size").oninput = renderOrder;
+
+for (const [index, tab] of ledgerTabs.entries()) {
+  tab.onclick = () => {
+    for (const button of ledgerTabs) {
+      const active = button === tab;
+      button.setAttribute("aria-selected", active);
+      button.tabIndex = active ? 0 : -1;
+      element(button.getAttribute("aria-controls")).hidden = !active;
+    }
+  };
+  tab.onkeydown = event => {
+    const last = ledgerTabs.length - 1;
+    const targets = {ArrowLeft: index === 0 ? last : index - 1, ArrowRight: index === last ? 0 : index + 1, Home: 0, End: last};
+    if (!Object.hasOwn(targets, event.key)) return;
+    event.preventDefault();
+    ledgerTabs[targets[event.key]].focus();
+    ledgerTabs[targets[event.key]].click();
+  };
+}
+async function initialize() {
+  setPeriod("1d");
+  if (await loadBrowse("1d")) return;
+  const response = await fetch("/api/state");
   if (!response.ok) throw new Error("无法载入回放状态");
-  return response.json();
-}).then(initial => {
-  state = initial;
+  state = await response.json();
+  mode = "legacy";
+  setPeriod("1m");
+  showTrade(true);
   playing = state.phase === "playing";
   render();
   schedule();
-}).catch(() => {
-  element("error").textContent = "无法载入回放状态，请确认本地服务运行后刷新页面。";
-});
+}
+initialize().catch(showError);
 </script>
 </body>
 </html>

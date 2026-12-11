@@ -12,7 +12,7 @@ const [history, output] = process.argv.slice(2).map(path => resolve(path));
 const project = resolve(__dirname, '../..');
 const python = process.env.REPLAY_PYTHON || join(project, '.venv/bin/python');
 const env = {...process.env, PYTHONPATH: 'src', PYTHONDONTWRITEBYTECODE: '1'};
-const periods = ['1m', '5m', '1h', '4h', '1w'];
+const periods = ['1m', '5m', '15m', '1h', '4h', '1d', '1w'];
 
 function startServer(args) {
   const server = spawn(python, ['-u', '-m', ...args], {
@@ -34,7 +34,7 @@ function startServer(args) {
 
 function start(paths, fixedOpening = true) {
   const [minute, hour, day] = paths;
-  const args = ['apps.trading_room', minute, '--hours', hour, '--days', day, '--port', '0'];
+  const args = ['apps.trading_room._archive_runner', minute, '--hours', hour, '--days', day, '--port', '0'];
   if (fixedOpening) args.push('--warmup', '144');
   return startServer(args);
 }
@@ -65,6 +65,29 @@ async function pause(page) {
   await page.waitForFunction(() => document.querySelector('#play').textContent === '暂停');
   await page.locator('#play').click();
   await page.waitForFunction(() => document.querySelector('#play').textContent === '播放');
+}
+
+function beijingMinute(opening, minute) {
+  return new Date(Date.parse(opening) + (minute + 480) * 60_000)
+    .toISOString().slice(0, 16).replace('T', ' ');
+}
+
+async function waitForReplayEnd(page) {
+  await page.waitForFunction(() => document.querySelector('#play').textContent === '回放结束');
+  assert.equal(await page.locator('#play').isEnabled(), false);
+  assert.equal(await page.locator('#result, #restart, #randomize').count(), 0);
+}
+
+async function autoplayToEnd(page) {
+  const remaining = await page.evaluate(() => state.remaining);
+  await page.locator('#play').click();
+  for (let step = 0; step < remaining; step++) {
+    const {phase, revision} = await page.evaluate(() => ({phase: state.phase, revision: state.revision}));
+    if (phase === 'finished') break;
+    await page.clock.fastForward(1000);
+    await page.waitForFunction(previous => state.revision > previous, revision);
+  }
+  await waitForReplayEnd(page);
 }
 
 function viewport(chart) {
@@ -176,24 +199,29 @@ async function checkRandomAutoplay(browser, paths) {
   const [server, ready] = start(paths, false);
   const page = await browser.newPage({viewport: {width: 1320, height: 850}});
   try {
+    await page.clock.install();
     const url = await ready;
     const state = async () => (await page.request.get(url + '/api/state')).json();
     const initial = await state();
     assert.equal(initial.remaining, 52);
     assert.ok(initial.charts['1m'].closed.length >= 5 && initial.charts['1m'].closed.length <= 144);
     await page.goto(url);
-    await page.waitForFunction(() => document.querySelector('#remaining').textContent === '51');
+    await page.waitForFunction(clock => document.querySelector('#replay-clock').textContent === clock,
+      beijingMinute(initial.historical_start, 1));
+    assert.equal(await page.locator('#play').getAttribute('data-mode'), 'pause');
+    assert.equal(await page.getByRole('button', {name: '下一分钟'}).isEnabled(), false);
     await pause(page);
+    assert.equal(await page.getByRole('button', {name: '下一分钟'}).isEnabled(), true);
     assert.equal((await state()).remaining, 51);
-    await page.locator('#speed').selectOption('100');
-    await page.locator('#play').click();
-    await page.locator('#result').waitFor({state: 'visible'});
+    await autoplayToEnd(page);
     const finished = await state();
     assert.equal(finished.phase, 'finished');
     assert.equal(finished.charts['1m'].closed.length, initial.charts['1m'].closed.length + 52);
-    await page.locator('#randomize').click();
-    await pause(page);
-    const next = await state();
+    const randomized = await page.request.post(url + '/api/action', {
+      data: {action: 'randomize', revision: finished.revision}
+    });
+    assert.equal(randomized.status(), 200);
+    const next = await randomized.json();
     assert.equal(next.remaining, 52);
     assert.notEqual(next.charts['1m'].closed.length, initial.charts['1m'].closed.length);
   } finally {
@@ -213,22 +241,110 @@ async function run(browser, name, paths) {
     if (!request.url().startsWith('http://127.0.0.1:')) externalRequests.push(request.url());
   });
   try {
+    await page.clock.install();
     const url = await ready;
     const api = async () => (await page.request.get(url + '/api/state')).json();
     await page.goto(url);
     await pause(page);
     const initial = await api();
     assert.equal(initial.remaining, 52);
-    assert.equal(initial.symbol, null);
+    assert.equal(initial.symbol, 'BTC/USDT');
+    assert.equal(initial.historical_start, '2024-02-28T17:24:00+00:00');
+    assert.equal(await page.locator('#replay-clock').innerText(), '2024-02-29 01:24');
+    assert.equal(await page.locator('#chart-state, #chart-controls').count(), 0);
+    assert.equal(await page.getByText('滚轮缩放 · 拖动平移 · 双击复位', {exact: true}).count(), 0);
+    const attribution = page.locator('footer#chart-attribution a');
+    assert.equal(await attribution.getAttribute('href'), 'https://www.tradingview.com/');
+    assert.match(await attribution.innerText(), /TradingView Lightweight Charts™.*Copyright/);
+    assert.equal(await page.locator('#chart a[href*="tradingview.com"]').count(), 0);
+    const legendBox = await page.locator('#chart-legend').boundingBox();
+    const chartBox = await page.locator('#chart').boundingBox();
+    const chartPanel = await page.locator('.chart-panel').boundingBox();
+    const attributionBox = await attribution.boundingBox();
+    assert.ok(Math.abs(attributionBox.x + attributionBox.width - chartPanel.x - chartPanel.width) < 1);
+    const ticket = page.getByRole('region', {name: '下单', exact: true});
+    const ticketBox = await ticket.boundingBox();
+    const account = page.locator('.account');
+    const accountBox = await account.boundingBox();
+    const fontSize = id => page.locator(id).evaluate(field => parseFloat(getComputedStyle(field).fontSize));
+    assert.ok(await fontSize('#cash') > await fontSize('#equity'));
+    assert.equal(legendBox.x, chartBox.x);
+    assert.ok(legendBox.y + legendBox.height <= chartBox.y);
+    assert.ok(ticketBox.x >= chartBox.x + chartBox.width);
+    assert.equal(accountBox.x, ticketBox.x);
+    assert.equal(accountBox.width, ticketBox.width);
+    assert.ok(accountBox.y + accountBox.height <= ticketBox.y);
+    const marketBox = await page.getByRole('complementary', {name: '行情', exact: true}).boundingBox();
+    assert.ok(marketBox.x + marketBox.width <= chartBox.x);
+    const instruments = page.getByRole('table', {name: '交易对象', exact: true});
+    const listBox = await instruments.boundingBox();
+    assert.ok(listBox.x + listBox.width <= chartBox.x);
+    assert.equal(await instruments.getByRole('rowheader').innerText(), initial.symbol);
+    assert.equal(await ticket.locator('#order-quote').innerText(), await instruments.locator('#quote').innerText());
+    const controlsBox = await page.getByRole('group', {name: '回放控制'}).boundingBox();
+    assert.ok(controlsBox.y >= chartBox.y + chartBox.height);
+    assert.equal(await page.getByRole('group', {name: '回放控制'}).getByRole('combobox').count(), 0);
+    const ledgerBox = await page.getByRole('region', {name: '交易记录', exact: true}).boundingBox();
+    assert.ok(ledgerBox.y >= controlsBox.y + controlsBox.height);
+    assert.ok(ledgerBox.x + ledgerBox.width <= ticketBox.x);
+    const orderSize = ticket.getByRole('spinbutton', {name: '委托比例'});
+    assert.equal(await orderSize.inputValue(), '50');
+    assert.equal(await page.getByText('暂无持仓', {exact: true}).isVisible(), true);
+    await page.locator('#tab-position').press('End');
+    assert.equal(await page.locator('#tab-fills').getAttribute('aria-selected'), 'true');
+    assert.equal(await page.getByRole('table', {name: '成交记录'}).isVisible(), true);
+    assert.equal(await page.getByText('暂无成交', {exact: true}).isVisible(), true);
+    await page.locator('#tab-fills').press('Home');
+    await ticket.getByRole('button', {name: '卖出', exact: true}).click();
+    assert.equal(await ticket.getByRole('button', {name: '卖出 BTC'}).isEnabled(), false);
+    await ticket.getByRole('button', {name: '买入', exact: true}).click();
+    for (const invalid of ['', '0', '1.5', '101']) {
+      await orderSize.fill(invalid);
+      assert.equal(await ticket.locator('#submit-order').isEnabled(), false);
+    }
+    await orderSize.fill('25');
+    assert.equal(await ticket.locator('#submit-order').isEnabled(), true);
+    assert.equal(await ticket.locator('#order-sizing').innerText(), '最多 2,500.00 USDT');
+    await orderSize.fill('50');
+    const price = new Intl.NumberFormat('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    const volume = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 4});
+    const labels = await page.evaluate(timestamp => {
+      const {TickMarkType} = window.LightweightCharts;
+      const format = replayChart.scale.options().tickMarkFormatter;
+      return [
+        format(timestamp - 60, TickMarkType.Time),
+        format(timestamp - 60, TickMarkType.DayOfMonth),
+        format(timestamp, TickMarkType.Year),
+        format(timestamp - 84 * 60, TickMarkType.Time)
+      ];
+    }, Date.parse(initial.historical_start) / 1000);
+    assert.deepEqual(labels, ['01:23', '02-29', '2024', '02-29']);
+    assert.equal(await instruments.locator('#round-delta').innerText(), '0.00');
+    assert.equal(await instruments.locator('#round-change').innerText(), '0.00%');
     for (const period of periods) {
       const tab = page.locator(`[data-period="${period}"]`);
       await tab.click();
       assert.equal(await tab.getAttribute('aria-pressed'), 'true');
-      const count = initial.charts[period].closed.length;
-      assert.ok(count > 0);
-      await page.waitForFunction(count =>
-        document.querySelector('#chart-state').textContent.startsWith(count + ' 根已收盘'), count);
-      if (period !== '1m') assert.match(await page.locator('#chart-state').innerText(), /形成中/);
+      const {closed, forming} = initial.charts[period];
+      assert.ok(closed.length > 0);
+      const latest = forming || closed.at(-1);
+      const readout = [
+        beijingMinute(initial.historical_start, latest.start_minute),
+        '开 ' + price.format(latest.open / 100), '高 ' + price.format(latest.high / 100),
+        '低 ' + price.format(latest.low / 100), '收 ' + price.format(latest.close / 100),
+        '量 ' + volume.format(latest.volume_units / 1e8) + ' BTC'
+      ].join(' · ') + (forming ? ' · 未收盘' : '');
+      await page.waitForFunction(({count, readout}) =>
+        Number(document.querySelector('#chart').dataset.visibleBars) === count &&
+        document.querySelector('#chart-legend').textContent === readout,
+      {count: closed.length + Number(Boolean(forming)), readout});
+      if (period === '1m') {
+        const atLatest = await page.locator('#chart-legend').innerText();
+        await page.mouse.move(chartBox.x + chartBox.width / 2, chartBox.y + chartBox.height / 3);
+        await page.waitForFunction(text => document.querySelector('#chart-legend').textContent !== text, atLatest);
+        await page.mouse.move(5, 5);
+        await page.waitForFunction(text => document.querySelector('#chart-legend').textContent === text, atLatest);
+      }
       await checkChartNavigation(page);
     }
     assert.deepEqual(await api(), initial);
@@ -243,19 +359,41 @@ async function run(browser, name, paths) {
     if (name === 'historical') await page.screenshot({path: join(output, 'trading-room-live.png'), fullPage: true});
 
     const respond = async id => {
+      let actionButton = page.locator('#' + id);
+      if (id === 'buy' || id === 'sell') {
+        await page.locator('#side-' + id).click();
+        actionButton = page.locator('#submit-order');
+      }
       const [response] = await Promise.all([
         page.waitForResponse(item => item.url().endsWith('/api/action')),
-        page.locator('#' + id).click()
+        actionButton.click()
       ]);
       assert.equal(response.status(), 200);
       return response.json();
     };
     await respond('buy');
     assert.match(await page.locator('#pending').innerText(), /买入 50%/);
+    assert.equal(await ticket.locator('#submit-order').isEnabled(), false);
+    await page.locator('#tab-orders').click();
+    assert.equal(await page.locator('#open-size').innerText(), '50%');
     await respond('cancel');
     assert.equal((await api()).pending, null);
+    assert.equal(await page.getByText('暂无委托', {exact: true}).isVisible(), true);
     await respond('buy');
-    await respond('step');
+    await page.getByRole('button', {name: '日线', exact: true}).click();
+    const opened = await respond('step');
+    assert.equal(opened.market_minute, 1);
+    assert.equal(opened.charts['1d'].forming.close, opened.last_price_ticks);
+    const delta = (opened.last_price_ticks - initial.last_price_ticks) / 100;
+    const signedPrice = new Intl.NumberFormat('zh-CN', {
+      minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero'
+    });
+    assert.equal(await instruments.locator('#round-delta').innerText(), signedPrice.format(delta));
+    await page.locator('#tab-position').click();
+    assert.match(await page.locator('#holding').innerText(), /BTC/);
+    await page.locator('#tab-fills').click();
+    assert.equal(await page.getByText('暂无成交', {exact: true}).isVisible(), false);
+    assert.equal(await page.locator('#fills tr').count(), 1);
     await respond('sell');
     await respond('step');
 
@@ -277,51 +415,75 @@ async function run(browser, name, paths) {
       }
       await route.continue();
     }, {times: 1});
-    await page.locator('#speed').selectOption('250');
+    const submit = ticket.locator('#submit-order');
+    const submitAppearance = () => submit.evaluate(button => {
+      const {backgroundColor, borderColor, color, opacity} = getComputedStyle(button);
+      return {backgroundColor, borderColor, color, opacity};
+    });
+    const beforeStep = await submitAppearance();
+    assert.equal(await submit.isEnabled(), true);
     await page.locator('#play').click();
     await Promise.race([
       stepHeld,
-      page.waitForTimeout(1500).then(() => { throw new Error('播放未发出下一步请求'); })
+      page.waitForTimeout(2200).then(() => { throw new Error('播放未发出下一步请求'); })
     ]);
     try {
+      assert.equal(await submit.getAttribute('aria-disabled'), 'true');
+      assert.deepEqual(await submitAppearance(), beforeStep);
+      assert.equal(await orderSize.isEnabled(), true);
       await page.locator('#play').click();
       assert.equal(await page.locator('#play').innerText(), '暂停中…');
-      assert.equal(await page.locator('#remaining').innerText(), '16');
+      assert.equal(await page.locator('#replay-clock').innerText(), beijingMinute(initial.historical_start, 36));
     } finally {
       releaseStep();
     }
     await page.waitForFunction(() => document.querySelector('#play').textContent === '播放');
-    assert.equal(await page.locator('#remaining').innerText(), '15');
-    await page.waitForTimeout(320);
-    assert.equal(await page.locator('#remaining').innerText(), '15');
-    await page.locator('#speed').selectOption('100');
-    await page.locator('#play').click();
-    await page.locator('#result').waitFor({state: 'visible'});
+    assert.equal(await page.locator('#replay-clock').innerText(), beijingMinute(initial.historical_start, 37));
+    assert.equal(await submit.isEnabled(), true);
+    await page.clock.fastForward(1000);
+    assert.equal(await page.locator('#replay-clock').innerText(), beijingMinute(initial.historical_start, 37));
+    await autoplayToEnd(page);
     const result = await api();
     const expected = await expectedFromCsv(paths[0]);
     assert.equal(result.phase, 'finished');
+    assert.equal(await instruments.getByRole('rowheader').innerText(), result.symbol);
     assert.equal(result.position_units, 0);
     assert.equal(result.net_pnl_units, expected.net);
     assert.equal(result.passed, expected.net > 0);
     assert.equal(result.fills.at(-1).reason, 'settlement');
     assert.deepEqual(result.fills.map(fill => fill.quantity_units), expected.units);
     assert.deepEqual(result.fills.map(fill => fill.fee_units), expected.fees);
-    assert.match(await page.locator('#outcome').innerText(), expected.net > 0 ? /盈利 · 通关/ : /亏损 · 未通关/);
     if (name === 'historical') await page.screenshot({path: join(output, 'trading-room-settled.png'), fullPage: true});
 
-    const reset = await respond('restart');
+    const restarted = await page.request.post(url + '/api/action', {
+      data: {action: 'restart', revision: result.revision}
+    });
+    assert.equal(restarted.status(), 200);
+    const reset = await restarted.json();
+    await page.reload();
     await pause(page);
     assert.deepEqual({...reset, revision: initial.revision}, initial);
+    assert.equal(await instruments.getByRole('rowheader').innerText(), initial.symbol);
     await respond('buy');
     await respond('step');
     await respond('sell');
     await respond('step');
-    await page.locator('#play').click();
-    await page.locator('#result').waitFor({state: 'visible'});
+    await autoplayToEnd(page);
     const repeat = await api();
     assert.deepEqual({...repeat, revision: result.revision}, result);
     assert.deepEqual(errors, []);
     assert.deepEqual(externalRequests, []);
+    if (name === 'historical') {
+      await page.setViewportSize({width: 390, height: 844});
+      const mobileChart = await page.locator('#chart').boundingBox();
+      const mobileTicket = await ticket.boundingBox();
+      const mobileAccount = await account.boundingBox();
+      assert.ok(mobileAccount.y >= mobileChart.y + mobileChart.height);
+      assert.ok(mobileAccount.y + mobileAccount.height <= mobileTicket.y);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+      assert.ok(await page.locator('#pane-fills').evaluate(table => table.scrollWidth === table.clientWidth));
+      await page.screenshot({path: join(output, 'trading-room-mobile.png'), fullPage: true});
+    }
     return {
       inputSha256: await Promise.all(paths.map(async path => createHash('sha256').update(await fs.readFile(path)).digest('hex'))),
       counts: Object.fromEntries(periods.map(period => [period, initial.charts[period].closed.length])),
@@ -363,7 +525,7 @@ async function checkDenseHistory(browser, paths) {
     await page.addInitScript(() => {
       const fillRect = CanvasRenderingContext2D.prototype.fillRect;
       CanvasRenderingContext2D.prototype.fillRect = function (x, y, width, height) {
-        if (width === 1 && height > 2 && ['#73dbb3', '#ff9c94'].includes(this.fillStyle)) {
+        if (width === 1 && height > 2 && ['#2ebd85', '#f6465d'].includes(this.fillStyle)) {
           window.sawOnePixelCandle = true;
         }
         return fillRect.call(this, x, y, width, height);
@@ -375,7 +537,10 @@ async function checkDenseHistory(browser, paths) {
     const chart = page.locator('#chart');
     const initialView = await viewport(chart);
     assert.ok(initial.charts['1m'].closed.length >= 4320);
-    assert.ok(initialView.visible > 2800 && initialView.visible < initial.charts['1m'].closed.length);
+    const plotWidth = await chart.locator('canvas').evaluateAll(panes =>
+      Math.max(...panes.map(pane => pane.clientWidth)));
+    assert.ok(initialView.visible >= Math.floor(plotWidth / 0.5) - 6);
+    assert.ok(initialView.visible < initial.charts['1m'].closed.length);
     assert.equal(initialView.spacing, 0.5);
     await page.waitForFunction(() => window.sawOnePixelCandle === true);
     const box = await chart.boundingBox();
