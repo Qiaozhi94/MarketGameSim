@@ -44,7 +44,11 @@ def write_history(
 
 
 def make_replay(
-    tmp_path: Path, *, change_future: bool = False, warmup: int | None = 144
+    tmp_path: Path,
+    *,
+    change_future: bool = False,
+    warmup: int | None = 144,
+    minute_count: int = 196,
 ) -> ReplaySession:
     tmp_path.mkdir()
     minutes = load_bars(
@@ -52,7 +56,7 @@ def make_replay(
             tmp_path / "minutes.csv",
             MINUTE_ORIGIN,
             60,
-            196,
+            minute_count,
             "0.01",
             change_future=change_future,
         )
@@ -259,3 +263,13 @@ def test_random_openings_stay_inside_the_real_history_and_can_replay(tmp_path, m
     late = make_replay(tmp_path / "late", warmup=None).view()
     assert len(late["charts"]["1m"]["closed"]) == 144
     assert late["remaining"] == 52
+
+
+def test_expanded_replay_keeps_three_days_of_opening_context(tmp_path, monkeypatch):
+    monkeypatch.setattr("apps.trading_room.replay.randrange", lambda first, last: first)
+    state = make_replay(tmp_path / "dense", warmup=None, minute_count=4_373).view()
+    minute_bars = state["charts"]["1m"]["closed"]
+    assert len(minute_bars) == 4_320
+    assert minute_bars[-1]["start_minute"] == -1
+    assert state["remaining"] == 52
+    assert state["can_randomize"] is True

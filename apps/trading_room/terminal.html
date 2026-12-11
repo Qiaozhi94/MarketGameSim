@@ -45,8 +45,8 @@ dd { margin: 2px 0 0; font-size: clamp(15px, 2.2vw, 23px); font-weight: 620; }
 .chart-title { margin-bottom: 4px; }
 .periods { gap: 5px; }
 .periods button { padding-inline: 9px; min-height: 32px; font-size: 13px; }
-canvas { display: block; width: 100%; height: clamp(360px, 48vh, 640px); cursor: grab; touch-action: pan-y; }
-canvas:active { cursor: grabbing; }
+#chart { width: 100%; height: clamp(360px, 48vh, 640px); }
+.chart-attribution a { color: var(--muted); font-size: 11px; }
 .chart-legend { display: block; min-height: 1.55em; font-size: 12px; }
 .ticket { display: flex; flex-direction: column; gap: 12px; }
 .ticket label { display: flex; justify-content: space-between; }
@@ -68,7 +68,7 @@ th { color: var(--muted); font-weight: normal; border-bottom: 1px solid var(--bo
 @media (max-width: 800px) {
   main { width: calc(100% - 24px); margin-top: 20px; }
   .workspace { grid-template-columns: 1fr; }
-  canvas { height: 300px; }
+  #chart { height: 300px; }
 }
 @media (max-width: 480px) {
   dl { grid-template-columns: repeat(2, 1fr); }
@@ -113,7 +113,7 @@ th { color: var(--muted); font-weight: normal; border-bottom: 1px solid var(--bo
         </nav>
       </div>
       <output id="chart-legend" class="chart-legend muted number"></output>
-      <canvas id="chart" role="img" aria-label="K 线与成交量图" aria-describedby="chart-state chart-controls"></canvas>
+      <div id="chart" role="img" aria-label="K 线与成交量图" aria-describedby="chart-state chart-controls"></div>
       <p id="chart-state" class="muted">正在载入行情…</p>
       <small id="chart-controls">滚轮缩放 · 拖动平移 · 双击复位</small>
       <button id="chart-latest" type="button" hidden>回到最新</button>
@@ -169,12 +169,12 @@ let busy = false;
 let timer;
 
 const replayChart = new window.CandlestickChart(element("chart"), {
+  timeUnit: 60,
   priceLabel: price => quotes.format(price),
   volumeLabel: value => volume.format(value),
   legend: element("chart-legend"),
   followButton: element("chart-latest"),
   timeLabel: minute => minute > 0 ? "+" + minute : String(minute),
-  timeCaption: "相对分钟",
   onDraw: bars => {
     const latest = bars.at(-1);
     const formingLabel = latest.forming ? "最右侧为形成中 K 线 · " : "";

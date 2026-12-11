@@ -13,10 +13,10 @@ PYTHONPATH=src .venv/bin/python -m apps.trading_room /tmp/mgs-btc-history/btcusd
   --days /tmp/mgs-btc-history/btcusdt-1d-opening.csv
 ```
 
-打开 `http://127.0.0.1:8794`。扩展样本每局至少有 360 根已收盘分钟 K 线。页面以 60× 自动播放，每秒推进一根真实分钟 K 线，支持暂停和调速。图中可直接拖动，滚轮以指针为中心缩放，双击复位。拖动侧面的价格轴或底部的时间轴可调整对应的比例。
+打开 `http://127.0.0.1:8794`。扩展样本每局至少有 4,320 根已收盘分钟 K 线。图窗容量随可用宽度变化，可缩到 0.5 像素柱间距。页面以 60× 自动播放，每秒推进一根真实分钟 K 线，支持暂停和调速。图中可直接拖动，滚轮以指针为中心缩放，双击复位。拖动侧面的价格轴或底部的时间轴可调整对应的比例。
 
 一局共 52 根分钟 K 线，到期自动平仓。结算后可重开原片段或随机开始新局。
-用扩展样本复现原验收位置时，加 `--warmup 1044`。[原冻结清单](docs/features/0.5/0.5.1-historical-replay-game/design.md#冻结真实样本)。
+用扩展样本复现原验收位置时，加 `--warmup 5364`。[原冻结清单](docs/features/0.5/0.5.1-historical-replay-game/design.md#冻结真实样本)。
 
 使用能解析 `playwright` 模块且已安装 Chromium 的 Node 环境运行自动验收。
 第一个参数是原 196 分钟的冻结样本目录，第二个参数是报告与截图的输出目录。

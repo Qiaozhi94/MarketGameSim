@@ -12,17 +12,23 @@ from pathlib import Path
 from apps.trading_room.replay import ROUND_MINUTES, ReplaySession, load_bars
 
 
+def _inline_script(document: str, name: str) -> str:
+    _, marker, tail = document.partition(f'<script id="{name}">')
+    source, closing_tag, _ = tail.partition("</script>")
+    if not marker or not closing_tag:
+        raise ValueError(f"缺少图表脚本：{name}")
+    return source
+
+
 def create_server(session: ReplaySession, port: int) -> HTTPServer:
     terminal = Path(__file__).with_name("terminal.html").read_bytes()
-    # Owner Web and Live Market serve a self-contained HTML resource.
+    # The research servers deliver self-contained HTML, including the pinned offline library.
     owner_terminal = files("market_game_sim").joinpath("experiment", "h2", "owner_terminal.html")
-    _, script_tag, tail = owner_terminal.read_text(encoding="utf-8").partition(
-        '<script id="candlestick-chart">'
-    )
-    chart_script, closing_tag, _ = tail.partition("</script>")
-    if not script_tag or not closing_tag:
-        raise ValueError("共用 K 线组件缺失")
-    chart_asset = chart_script.encode("utf-8")
+    owner_html = owner_terminal.read_text(encoding="utf-8")
+    chart_asset = "\n".join(
+        _inline_script(owner_html, name)
+        for name in ("lightweight-charts-vendor", "candlestick-chart")
+    ).encode("utf-8")
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, body: bytes, content_type: str, status: int = 200) -> None:

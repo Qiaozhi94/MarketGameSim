@@ -21,7 +21,7 @@ MONDAY = 4 * DAY
 UTC_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 MAX_UTC_TIMESTAMP = (datetime.max.replace(tzinfo=UTC) - UTC_EPOCH) // timedelta(seconds=1)
 ROUND_MINUTES = 52
-PREFERRED_HISTORY = 360
+PREFERRED_HISTORY = 3 * DAY // MINUTE
 PRICE_TICKS_PER_USDT = 100
 QUANTITY_UNITS_PER_BTC = 1000
 CASH_UNITS_PER_USDT = PRICE_TICKS_PER_USDT * QUANTITY_UNITS_PER_BTC
@@ -152,8 +152,11 @@ class ReplaySession:
         self._last_start = len(minutes) - round_minutes
         if self._last_start < self._first_start:
             raise ValueError("分钟数据不足以提供开局历史和完整回放窗口")
-        # Keep up to six hours of context while retaining a broad choice on shorter inputs.
-        self._random_after = max(self._first_start, min(PREFERRED_HISTORY, self._last_start // 2))
+        # Keep three days of context when the sample still offers multiple starts.
+        preferred = (
+            PREFERRED_HISTORY if self._last_start > PREFERRED_HISTORY else self._last_start // 2
+        )
+        self._random_after = max(self._first_start, preferred)
         if warmup is None:
             warmup = randrange(self._random_after, self._last_start + 1)
         if not self._first_start <= warmup <= self._last_start:

@@ -6,7 +6,7 @@ import argparse
 import csv
 import io
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,16 +16,25 @@ from zipfile import ZipFile
 from apps.trading_room.replay import COLUMNS, DAY, HOUR, MINUTE, load_bars
 
 ARCHIVE = "https://data.binance.vision/data/spot"
-DAY_OF_REPLAY = "2024-02-28"
+FIRST_MINUTE_DAY = "2024-02-25"
+LAST_MINUTE_DAY = "2024-02-28"
+
+
+def read_archive(url: str) -> bytes:
+    for attempt in range(3):
+        try:
+            with urlopen(url, timeout=20) as source:
+                return source.read()
+        except OSError:
+            if attempt == 2:
+                raise
 
 
 def archive_rows(kind: str, interval: str, label: str) -> list[list[str]]:
     name = f"BTCUSDT-{interval}-{label}"
     url = f"{ARCHIVE}/{kind}/klines/BTCUSDT/{interval}/{name}.zip"
-    with urlopen(f"{url}.CHECKSUM", timeout=20) as source:
-        expected = source.read().decode("ascii").split()[0]
-    with urlopen(url, timeout=20) as source:
-        contents = source.read()
+    expected = read_archive(f"{url}.CHECKSUM").decode("ascii").split()[0]
+    contents = read_archive(url)
     if sha256(contents).hexdigest() != expected:
         raise ValueError(f"{name} 校验值与 Binance 不一致")
     with ZipFile(io.BytesIO(contents)) as archive, archive.open(f"{name}.csv") as source:
@@ -66,16 +75,26 @@ def main() -> None:
         for month in range(1, 13)
         if "2022-09" <= f"{year}-{month:02d}" <= "2024-02"
     ]
+    first = datetime.fromisoformat(FIRST_MINUTE_DAY).date()
+    last = datetime.fromisoformat(LAST_MINUTE_DAY).date()
+    minute_days = [first + timedelta(days=index) for index in range((last - first).days + 1)]
     with TemporaryDirectory(dir=destination.parent) as temporary:
         staged = Path(temporary) / "history"
         staged.mkdir()
         with ThreadPoolExecutor(max_workers=6) as pool:
-            minutes = pool.submit(archive_rows, "daily", "1m", DAY_OF_REPLAY)
+            minutes = [
+                pool.submit(archive_rows, "daily", "1m", day.isoformat()) for day in minute_days
+            ]
             hours = pool.submit(archive_rows, "monthly", "1h", "2024-02")
             days = [pool.submit(archive_rows, "monthly", "1d", month) for month in months]
-            start = epoch(DAY_OF_REPLAY)
+            start = epoch(FIRST_MINUTE_DAY)
+            minute_rows = [row for future in minutes for row in future.result()]
             write_history(
-                staged / "btcusdt-1m-opening.csv", minutes.result(), start, start + DAY, MINUTE
+                staged / "btcusdt-1m-opening.csv",
+                minute_rows,
+                start,
+                epoch(LAST_MINUTE_DAY) + DAY,
+                MINUTE,
             )
             write_history(
                 staged / "btcusdt-1h-opening.csv", hours.result(), epoch("2024-02-01"), start, HOUR

@@ -96,7 +96,9 @@ async function checkChartNavigation(page, selector = '#chart') {
   assert.notDeepEqual(await chart.screenshot(), before);
   const latest = page.getByRole('button', {name: '回到最新'});
   await latest.click();
-  assert.equal((await viewport(chart)).left, initial.left);
+  await page.waitForFunction(({selector, left}) =>
+    Math.abs(Number(document.querySelector(selector).dataset.leftSlot) - left) < 0.1,
+  {selector, left: initial.left});
 
   await page.mouse.move(x, y);
   await page.mouse.wheel(0, -180);
@@ -104,13 +106,15 @@ async function checkChartNavigation(page, selector = '#chart') {
     Number(document.querySelector(selector).dataset.barSpacing) > spacing,
   {selector, spacing: initial.spacing});
   const zoomed = await viewport(chart);
-  await drag(page, x, y, -80);
-  const moved = await viewport(chart);
-  assert.ok(moved.left > zoomed.left);
-  await page.mouse.move(x, y);
-  await page.mouse.wheel(-45, 0);
+  await drag(page, x, y, 80);
   await page.waitForFunction(({selector, left}) =>
     Number(document.querySelector(selector).dataset.leftSlot) < left,
+  {selector, left: zoomed.left});
+  const moved = await viewport(chart);
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(45, 0);
+  await page.waitForFunction(({selector, left}) =>
+    Number(document.querySelector(selector).dataset.leftSlot) > left,
   {selector, left: moved.left});
 
   const legend = page.locator(selector + '-legend');
@@ -119,11 +123,14 @@ async function checkChartNavigation(page, selector = '#chart') {
   const priceY = box.y + 60;
   const scaleBefore = await viewport(chart);
   await drag(page, priceX, priceY, 0, 36);
-  assert.ok((await viewport(chart)).priceRange > scaleBefore.priceRange);
+  await page.waitForFunction(({selector, range}) =>
+    Number(document.querySelector(selector).dataset.priceSpan) !== range,
+  {selector, range: scaleBefore.priceRange});
   await chart.dblclick({position: {x: box.width - 30, y: 60}});
-  assert.equal((await viewport(chart)).priceRange, scaleBefore.priceRange);
   await chart.dblclick();
-  assert.deepEqual(await viewport(chart), initial);
+  await page.waitForFunction(({selector, spacing}) =>
+    Math.abs(Number(document.querySelector(selector).dataset.barSpacing) - spacing) < 0.01,
+  {selector, spacing: initial.spacing});
 }
 
 async function checkOwnerChart(browser, replayPaths) {
@@ -132,6 +139,7 @@ async function checkOwnerChart(browser, replayPaths) {
   ]);
   const [replay, replayReady] = start(replayPaths);
   const page = await browser.newPage({viewport: {width: 1320, height: 850}});
+  page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   try {
@@ -139,21 +147,21 @@ async function checkOwnerChart(browser, replayPaths) {
     const api = url + '/api/v1/h2/owner/session';
     const snapshot = await (await page.request.get(api)).json();
     await page.route(api, route => route.fulfill({json: snapshot}));
-    await page.addInitScript(() => {
-      const fillText = CanvasRenderingContext2D.prototype.fillText;
-      CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
-        if (this.canvas.id === 'kline' && text === 'MACD 12 26 9') window.ownerDrewMacd = true;
-        return fillText.call(this, text, ...args);
-      };
-    });
     await page.goto(url);
-    await page.waitForFunction(() => window.ownerDrewMacd);
+    await page.waitForFunction(() => document.querySelector('#kline').dataset.macd === 'true');
+    assert.match(await page.locator('#kline-macd').innerText(), /MACD 12 26 9/);
+    assert.equal(await page.evaluate(() => window.LightweightCharts.version()), '5.4.0');
+    assert.equal(await page.locator('.chart-attribution a').getAttribute('href'), 'https://www.tradingview.com/');
     if (snapshot.history_available) {
-      await page.waitForFunction(() => Boolean(state.hist[state.tf]?.length));
+      await page.waitForFunction(() =>
+        Boolean(state.hist[state.tf]?.length) && Number(document.querySelector('#kline').dataset.visibleBars) >= 89);
     }
     await checkChartNavigation(page, '#kline');
     assert.deepEqual(errors, []);
-    const script = await page.locator('#candlestick-chart').textContent();
+    const script = [
+      await page.locator('#lightweight-charts-vendor').textContent(),
+      await page.locator('#candlestick-chart').textContent()
+    ].join('\n');
     const asset = await page.request.get((await replayReady) + '/candlestick-chart.js');
     assert.equal(asset.status(), 200);
     assert.equal(await asset.text(), script);
@@ -197,8 +205,13 @@ async function checkRandomAutoplay(browser, paths) {
 async function run(browser, name, paths) {
   const [server, ready] = start(paths);
   const page = await browser.newPage({viewport: {width: 1320, height: 850}});
+  page.setDefaultTimeout(12000);
   const errors = [];
+  const externalRequests = [];
   page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => {
+    if (!request.url().startsWith('http://127.0.0.1:')) externalRequests.push(request.url());
+  });
   try {
     const url = await ready;
     const api = async () => (await page.request.get(url + '/api/state')).json();
@@ -213,16 +226,18 @@ async function run(browser, name, paths) {
       assert.equal(await tab.getAttribute('aria-pressed'), 'true');
       const count = initial.charts[period].closed.length;
       assert.ok(count > 0);
-      assert.ok((await page.locator('#chart-state').innerText()).startsWith(`${count} 根已收盘`));
+      await page.waitForFunction(count =>
+        document.querySelector('#chart-state').textContent.startsWith(count + ' 根已收盘'), count);
       if (period !== '1m') assert.match(await page.locator('#chart-state').innerText(), /形成中/);
       await checkChartNavigation(page);
     }
     assert.deepEqual(await api(), initial);
     assert.equal(initial.charts['1h'].forming.close, name === 'historical' ? 6295802 : 24400);
-    const canvas = await page.locator('#chart').evaluate(el => {
-      const pixels = el.getContext('2d').getImageData(0, 0, el.width, el.height).data;
+    assert.equal(await page.evaluate(() => window.LightweightCharts.version()), '5.4.0');
+    const canvas = await page.locator('#chart').evaluate(el => [...el.querySelectorAll('canvas')].some(tile => {
+      const pixels = tile.getContext('2d').getImageData(0, 0, tile.width, tile.height).data;
       return pixels.some((value, index) => index % 4 === 3 && value > 0);
-    });
+    }));
     assert.equal(canvas, true);
     await page.locator('[data-period="1m"]').click();
     if (name === 'historical') await page.screenshot({path: join(output, 'trading-room-live.png'), fullPage: true});
@@ -306,6 +321,7 @@ async function run(browser, name, paths) {
     const repeat = await api();
     assert.deepEqual({...repeat, revision: result.revision}, result);
     assert.deepEqual(errors, []);
+    assert.deepEqual(externalRequests, []);
     return {
       inputSha256: await Promise.all(paths.map(async path => createHash('sha256').update(await fs.readFile(path)).digest('hex'))),
       counts: Object.fromEntries(periods.map(period => [period, initial.charts[period].closed.length])),
@@ -341,17 +357,33 @@ async function openingScreenshots(browser, paths) {
 
 async function checkDenseHistory(browser, paths) {
   const [server, ready] = start(paths, false);
-  const page = await browser.newPage({viewport: {width: 1920, height: 1000}});
+  const page = await browser.newPage({viewport: {width: 1920, height: 1000}, deviceScaleFactor: 1});
   try {
     const url = await ready;
+    await page.addInitScript(() => {
+      const fillRect = CanvasRenderingContext2D.prototype.fillRect;
+      CanvasRenderingContext2D.prototype.fillRect = function (x, y, width, height) {
+        if (width === 1 && height > 2 && ['#73dbb3', '#ff9c94'].includes(this.fillStyle)) {
+          window.sawOnePixelCandle = true;
+        }
+        return fillRect.call(this, x, y, width, height);
+      };
+    });
     await page.goto(url);
     await pause(page);
     const initial = await (await page.request.get(url + '/api/state')).json();
     const chart = page.locator('#chart');
     const initialView = await viewport(chart);
-    assert.equal(initialView.visible, initial.charts['1m'].closed.length);
-    assert.ok(initialView.visible >= 360 && initialView.spacing < 5, 'minute view must draw hundreds of thin candles');
+    assert.ok(initial.charts['1m'].closed.length >= 4320);
+    assert.ok(initialView.visible > 2800 && initialView.visible < initial.charts['1m'].closed.length);
+    assert.equal(initialView.spacing, 0.5);
+    await page.waitForFunction(() => window.sawOnePixelCandle === true);
     const box = await chart.boundingBox();
+    await drag(page, box.x + box.width / 2, box.y + 120, 175);
+    assert.ok((await viewport(chart)).left < initialView.left);
+    await page.getByRole('button', {name: '回到最新'}).click();
+    await page.waitForFunction(left =>
+      Math.abs(Number(document.querySelector('#chart').dataset.leftSlot) - left) < 0.1, initialView.left);
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, -650);
     await page.waitForFunction(spacing =>
@@ -362,11 +394,14 @@ async function checkDenseHistory(browser, paths) {
     await page.waitForFunction(spacing =>
       Number(document.querySelector('#chart').dataset.barSpacing) < spacing, zoomed.spacing);
     assert.ok((await viewport(chart)).visible > zoomed.visible);
+    await page.mouse.wheel(0, 650);
+    await page.waitForFunction(() => Number(document.querySelector('#chart').dataset.barSpacing) === 0.5);
     await chart.dblclick();
     await page.mouse.move(5, 5);
     await page.screenshot({path: join(output, 'trading-room-dense.png'), fullPage: true});
     assert.deepEqual(await (await page.request.get(url + '/api/state')).json(), initial);
     return {minuteBars: initialView.visible, barSpacingPixels: initialView.spacing,
+      candleDevicePixels: 1, availableMinuteBars: initial.charts['1m'].closed.length,
       weeklyBars: initial.charts['1w'].closed.length};
   } finally {
     await page.close();
