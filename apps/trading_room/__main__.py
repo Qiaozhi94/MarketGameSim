@@ -6,13 +6,23 @@ import argparse
 import json
 from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from importlib.resources import files
 from pathlib import Path
 
-from apps.trading_room.replay import ReplaySession, load_bars
+from apps.trading_room.replay import ROUND_MINUTES, ReplaySession, load_bars
 
 
 def create_server(session: ReplaySession, port: int) -> HTTPServer:
     terminal = Path(__file__).with_name("terminal.html").read_bytes()
+    # Owner Web and Live Market serve a self-contained HTML resource.
+    owner_terminal = files("market_game_sim").joinpath("experiment", "h2", "owner_terminal.html")
+    _, script_tag, tail = owner_terminal.read_text(encoding="utf-8").partition(
+        '<script id="candlestick-chart">'
+    )
+    chart_script, closing_tag, _ = tail.partition("</script>")
+    if not script_tag or not closing_tag:
+        raise ValueError("共用 K 线组件缺失")
+    chart_asset = chart_script.encode("utf-8")
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, body: bytes, content_type: str, status: int = 200) -> None:
@@ -42,6 +52,8 @@ def create_server(session: ReplaySession, port: int) -> HTTPServer:
                 return
             if self.path == "/":
                 self._send(terminal, "text/html; charset=utf-8")
+            elif self.path == "/candlestick-chart.js":
+                self._send(chart_asset, "text/javascript; charset=utf-8")
             elif self.path == "/api/state":
                 self._json(session.view())
             else:
@@ -80,17 +92,15 @@ def main() -> None:
     parser.add_argument("csv", type=Path, help="本地 OHLCV 分钟 CSV")
     parser.add_argument("--hours", type=Path, required=True, help="冻结的小时 OHLCV CSV")
     parser.add_argument("--days", type=Path, required=True, help="冻结的日 OHLCV CSV")
-    parser.add_argument("--warmup", type=int, default=144, help="开局前已收盘的分钟数")
+    parser.add_argument("--warmup", type=int, help="固定开局前已收盘的分钟数，用于复现")
     parser.add_argument("--port", type=int, default=8794)
     args = parser.parse_args()
 
     try:
-        minutes = load_bars(args.csv)
-        if len(minutes) - args.warmup != 52:
-            raise ValueError("分钟 CSV 必须包含预热数据和恰好 52 根回放 K 线")
         session = ReplaySession(
-            minutes,
+            load_bars(args.csv),
             warmup=args.warmup,
+            round_minutes=ROUND_MINUTES,
             hours=load_bars(args.hours, period_seconds=3600),
             days=load_bars(args.days, period_seconds=86_400),
         )

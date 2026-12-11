@@ -4,21 +4,23 @@
 
 ## 0.5.1 交易系统研究室（真实行情首局）
 
-在仓库根目录运行，传入同一 BTC/USDT 现货的三份本地 CSV，路径按本机替换。
+在仓库根目录下载并校验扩展版 BTC/USDT 冻结样本，再启动回放。也可传入自己准备的同标的三份 CSV。
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m apps.trading_room /path/to/btcusdt-1m-opening.csv \
-  --hours /path/to/btcusdt-1h-opening.csv \
-  --days /path/to/btcusdt-1d-opening.csv
+PYTHONPATH=src .venv/bin/python -m apps.trading_room.freeze_history /tmp/mgs-btc-history
+PYTHONPATH=src .venv/bin/python -m apps.trading_room /tmp/mgs-btc-history/btcusdt-1m-opening.csv \
+  --hours /tmp/mgs-btc-history/btcusdt-1h-opening.csv \
+  --days /tmp/mgs-btc-history/btcusdt-1d-opening.csv
 ```
 
-打开 `http://127.0.0.1:8794`。默认暂停，可以先切换周期看行情，再下单和单步推进。
-首局在 52 个回放分钟后自动平仓结算，结算后可重开。
-[样本来源、冻结区间与校验值](docs/features/0.5/0.5.1-historical-replay-game/design.md#冻结真实样本)。
-按数据窗口提取三份 CSV，分别供分钟、小时、日线聚合使用。
+打开 `http://127.0.0.1:8794`。扩展样本每局至少有 360 根已收盘分钟 K 线。页面以 60× 自动播放，每秒推进一根真实分钟 K 线，支持暂停和调速。图中可直接拖动，滚轮以指针为中心缩放，双击复位。拖动侧面的价格轴或底部的时间轴可调整对应的比例。
+
+一局共 52 根分钟 K 线，到期自动平仓。结算后可重开原片段或随机开始新局。
+用扩展样本复现原验收位置时，加 `--warmup 1044`。[原冻结清单](docs/features/0.5/0.5.1-historical-replay-game/design.md#冻结真实样本)。
 
 使用能解析 `playwright` 模块且已安装 Chromium 的 Node 环境运行自动验收。
-第二个参数是报告与截图的输出目录。
+第一个参数是原 196 分钟的冻结样本目录，第二个参数是报告与截图的输出目录。
+可额外指定 `REPLAY_EXTENDED_HISTORY=/tmp/mgs-btc-history` 验证扩展样本的密集图窗。
 
 ```bash
 node tests/e2e/trading_room_browser.cjs /path/to/history /tmp/mgs-replay-verification

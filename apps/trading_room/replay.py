@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from itertools import groupby
 from pathlib import Path
+from random import randrange
 
 from market_game_sim.config.types import round_fee
 
@@ -19,7 +20,8 @@ WEEK = 7 * DAY
 MONDAY = 4 * DAY
 UTC_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 MAX_UTC_TIMESTAMP = (datetime.max.replace(tzinfo=UTC) - UTC_EPOCH) // timedelta(seconds=1)
-VIEW_COUNT = 24
+ROUND_MINUTES = 52
+PREFERRED_HISTORY = 360
 PRICE_TICKS_PER_USDT = 100
 QUANTITY_UNITS_PER_BTC = 1000
 CASH_UNITS_PER_USDT = PRICE_TICKS_PER_USDT * QUANTITY_UNITS_PER_BTC
@@ -122,23 +124,52 @@ class ReplaySession:
         self,
         minutes: Sequence[Bar],
         *,
-        warmup: int,
+        warmup: int | None,
+        round_minutes: int | None = None,
         hours: Sequence[Bar] = (),
         days: Sequence[Bar] = (),
         symbol: str = "BTC/USDT",
     ) -> None:
-        if type(warmup) is not int or not 1 <= warmup < len(minutes):
-            raise ValueError("预热区间必须留下至少一根可交易分钟线")
+        if warmup is not None and type(warmup) is not int:
+            raise ValueError("开局位置必须为已收盘的整分钟数")
+        if not minutes:
+            raise ValueError("分钟行情为空")
         self._minutes = tuple(minutes)
         self._hours = tuple(hours)
         self._days = tuple(days)
-        self._warmup = warmup
         self._symbol = symbol
-        self._opening = self._minutes[warmup].start
         self._revision = 0
-        self._reset()
+        first_minute = self._minutes[0].start // MINUTE
+        self._first_start = 1
+        if self._hours or self._days:
+            # Start only once one full five-minute bar can be assembled from the CSV.
+            self._first_start = (-first_minute % 5) + 5
+        if round_minutes is None:
+            round_minutes = ROUND_MINUTES if warmup is None else len(minutes) - warmup
+        if type(round_minutes) is not int or round_minutes < 1:
+            raise ValueError("回放窗口至少包含一根分钟 K 线")
+        self._round_minutes = round_minutes
+        self._last_start = len(minutes) - round_minutes
+        if self._last_start < self._first_start:
+            raise ValueError("分钟数据不足以提供开局历史和完整回放窗口")
+        # Keep up to six hours of context while retaining a broad choice on shorter inputs.
+        self._random_after = max(self._first_start, min(PREFERRED_HISTORY, self._last_start // 2))
+        if warmup is None:
+            warmup = randrange(self._random_after, self._last_start + 1)
+        if not self._first_start <= warmup <= self._last_start:
+            raise ValueError("开局位置必须有已知历史和完整回放窗口")
+        self._start(warmup)
         if self._hours or self._days:
             self._validate_history()
+
+    def _can_randomize(self) -> bool:
+        return self._random_after < self._last_start or self._warmup != self._last_start
+
+    def _start(self, warmup: int) -> None:
+        self._warmup = warmup
+        self._end = warmup + self._round_minutes
+        self._opening = self._minutes[warmup].start
+        self._reset()
 
     def _validate_history(self) -> None:
         first_minute = self._minutes[0].start
@@ -152,8 +183,8 @@ class ReplaySession:
         ):
             raise ValueError("日线、小时与分钟输入的交界不连续")
         for name, window in self._charts().items():
-            if len(window["closed"]) != VIEW_COUNT:
-                raise ValueError(f"{name} 开场历史不足 {VIEW_COUNT} 根已收盘 K 线")
+            if not window["closed"]:
+                raise ValueError(f"{name} 缺少已收盘的开场 K 线")
 
     def _reset(self) -> None:
         self._cursor = self._warmup
@@ -181,7 +212,7 @@ class ReplaySession:
             forming = bars[-1] if bars and bars[-1].start + duration > clock else None
             closed = bars[:-1] if forming else bars
             charts[name] = {
-                "closed": [bar.view(self._opening) for bar in closed[-VIEW_COUNT:]],
+                "closed": [bar.view(self._opening) for bar in closed],
                 "forming": forming.view(self._opening) if forming else None,
             }
         return charts
@@ -189,12 +220,13 @@ class ReplaySession:
     def view(self) -> dict:
         charts = self._charts()
         bar = self._minutes[self._cursor - 1]
-        remaining = len(self._minutes) - self._cursor
+        remaining = self._end - self._cursor
         net = self._cash - INITIAL_CASH if remaining == 0 else None
         return {
             "revision": self._revision,
             "phase": "playing" if remaining else "finished",
             "remaining": remaining,
+            "can_randomize": self._can_randomize(),
             "market_minute": (bar.end - self._opening) // MINUTE,
             "last_price_ticks": bar.close,
             "charts": charts,
@@ -220,9 +252,16 @@ class ReplaySession:
             raise ValueError("页面状态已更新，请重新操作")
         if action in ("buy", "sell"):
             self._queue(action, percent)
-        elif action == "restart" and self._cursor == len(self._minutes):
-            self._reset()
-        elif self._cursor < len(self._minutes):
+        elif self._cursor == self._end and action in ("restart", "randomize"):
+            if action == "restart":
+                self._reset()
+            else:
+                if not self._can_randomize():
+                    raise ValueError("数据中没有其他可用开局位置")
+                excludes_current = self._warmup >= self._random_after
+                warmup = randrange(self._random_after, self._last_start + 1 - excludes_current)
+                self._start(warmup + (excludes_current and warmup >= self._warmup))
+        elif self._cursor < self._end:
             if action == "step":
                 self._step()
             elif action == "cancel" and self._pending:
@@ -236,7 +275,7 @@ class ReplaySession:
         return self.view()
 
     def _queue(self, side: str, percent: int | None) -> None:
-        if self._cursor == len(self._minutes):
+        if self._cursor == self._end:
             raise ValueError("本局已结束，可以重开")
         if self._pending:
             raise ValueError("每步只能提交一笔委托，请先撤单或推进时间")
@@ -263,7 +302,7 @@ class ReplaySession:
             else:
                 self._notice = "可成交数量不足 0.001 BTC，委托已取消"
         self._cursor += 1
-        if self._cursor == len(self._minutes) and self._position:
+        if self._cursor == self._end and self._position:
             self._fill("sell", self._position, bar.close, bar.end, "settlement")
 
     def _fill(self, side: str, quantity: int, price: int, timestamp: int, reason: str) -> None:

@@ -29,7 +29,9 @@ td{padding:4px 8px;border-bottom:1px solid #1a2029;font-family:var(--mono);text-
 th:first-child,td:first-child{text-align:left}
 .kv{display:flex;justify-content:space-between;padding:2px 0;font-size:12px}
 .kv .k{color:var(--dim)}.up{color:var(--green)}.down{color:var(--red)}
-#kline{width:100%;height:360px;background:#0b0e14;border:1px solid var(--line);border-radius:6px}
+#kline{width:100%;height:360px;cursor:grab;touch-action:pan-y;background:#0b0e14;border:1px solid var(--line);border-radius:6px}
+#kline:active{cursor:grabbing}
+.kline-legend{display:block;min-height:1.5em;color:var(--dim);font-size:11px}
 #tf-tabs button.on{border-color:var(--amber);color:var(--amber)}
 .side-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
 .side-tabs button{font-weight:700;padding:8px 0;background:transparent;color:var(--faint)}
@@ -64,7 +66,9 @@ body.collect .free-only{display:none !important}
       <b id="chart-sym">OWNER/USDT</b><span id="tf-tabs" class="free-only"></span>
       <span style="margin-left:auto;color:var(--faint);font-size:11px">滚轮缩放 · 拖动平移 · 双击复位</span>
       <span style="color:var(--faint)" id="clock" class="num">t=0s</span></div>
-      <canvas id="kline" width="840" height="360"></canvas></section>
+      <output id="kline-legend" class="kline-legend num"></output>
+      <canvas id="kline" width="840" height="360"></canvas>
+      <button id="kline-latest" type="button" hidden>回到最新</button></section>
     <section class="card"><div class="tabs" style="display:flex;gap:2px;margin-bottom:6px">
       <button id="tab-pos" class="on">当前持仓</button><button id="tab-ord">当前委托</button>
       <button id="tab-ret">操作回报</button></div>
@@ -103,12 +107,371 @@ body.collect .free-only{display:none !important}
 </div>
 <div id="modal-root" style="display:none;position:fixed;inset:0;background:#000a;z-index:80;
 align-items:center;justify-content:center"><div class="card" style="max-width:420px" id="modal"></div></div>
+<script id="candlestick-chart">
+"use strict";
+
+// Receives ordered, already-visible OHLCV data from the page that owns the market clock.
+window.CandlestickChart = class CandlestickChart {
+  constructor(canvas, {
+    defaultCount = Infinity,
+    priceLabel = String,
+    timeLabel = String,
+    volumeLabel = String,
+    timeCaption = "",
+    onDraw = () => {},
+    emptyLabel = "",
+    legend,
+    followButton,
+    colors = {}
+  } = {}) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    this.defaultCount = defaultCount;
+    this.priceLabel = priceLabel;
+    this.timeLabel = timeLabel;
+    this.volumeLabel = volumeLabel;
+    this.timeCaption = timeCaption;
+    this.onDraw = onDraw;
+    this.emptyLabel = emptyLabel;
+    this.legend = legend;
+    this.followButton = followButton;
+    this.colors = {grid: "#314141", text: "#a4b7b1", up: "#73dbb3", down: "#ff9c94", ...colors};
+    this.bars = [];
+    this.reset();
+    followButton?.addEventListener("click", () => {
+      this.anchor = undefined;
+      this.draw();
+    });
+    canvas.addEventListener("wheel", event => this.wheel(event), {passive: false});
+    canvas.addEventListener("pointerdown", event => this.beginDrag(event));
+    canvas.addEventListener("pointermove", event => {
+      this.hover = this.localPoint(event);
+      this.pan(event);
+    });
+    canvas.addEventListener("pointerleave", () => { this.hover = undefined; this.draw(); });
+    canvas.addEventListener("lostpointercapture", () => { this.drag = undefined; this.draw(); });
+    canvas.addEventListener("dblclick", event => {
+      if (this.axisAt(this.localPoint(event)) === "price") this.priceRange = undefined;
+      else this.reset();
+      this.draw();
+    });
+    new ResizeObserver(() => this.draw()).observe(canvas);
+  }
+
+  reset(keepZoom = false) {
+    if (!keepZoom) this.requestedSpan = undefined;
+    this.anchor = undefined;
+    this.priceRange = undefined;
+    this.drag = undefined;
+  }
+
+  setData(bars, {lastPrice, indicator} = {}) {
+    this.bars = bars;
+    this.lastPrice = lastPrice;
+    this.indicator = indicator;
+    this.draw();
+  }
+
+  timeIndex(time) {
+    let first = 0, end = this.bars.length;
+    while (first < end) {
+      const middle = Math.floor((first + end) / 2);
+      if (this.bars[middle].time < time) first = middle + 1;
+      else end = middle;
+    }
+    return first;
+  }
+
+  // Fractional slots keep each candle under the pointer during dragging and zooming.
+  currentWindow() {
+    const total = this.bars.length;
+    const span = this.requestedSpan ?? Math.min(this.defaultCount, total) + 2;
+    const left = this.anchor ? this.timeIndex(this.anchor.time) + this.anchor.offset : this.latestLeft(span);
+    const visibleLeft = this.clampLeft(left, span);
+    const start = Math.max(0, Math.floor(visibleLeft));
+    const end = Math.min(total, Math.ceil(visibleLeft + span));
+    return {span, left: visibleLeft, start, end};
+  }
+
+  latestLeft(span) {
+    return this.bars.length - span + Math.min(2, span / 4);
+  }
+
+  clampLeft(left, span) {
+    const keep = Math.min(this.bars.length / 2, Math.max(0.5, span / 10));
+    return Math.max(keep - span, Math.min(left, this.bars.length - keep));
+  }
+
+  setWindow(left, span) {
+    left = this.clampLeft(left, span);
+    const index = Math.max(0, Math.min(Math.floor(left), this.bars.length - 1));
+    this.requestedSpan = span;
+    this.anchor = Math.abs(left - this.clampLeft(this.latestLeft(span), span)) < 0.02
+      ? undefined
+      : {time: this.bars[index].time, offset: left - index};
+    this.draw();
+  }
+
+  zoom(left, span, anchor, factor) {
+    const minimum = Math.min(5, this.bars.length);
+    const nextSpan = Math.max(minimum, Math.min(span * factor, this.bars.length + 2));
+    this.setWindow(left + (span - nextSpan) * anchor, nextSpan);
+  }
+
+  plotWidth() {
+    const width = this.canvas.clientWidth;
+    return Math.max(1, width - Math.min(82, width / 2) - 4);
+  }
+
+  localPoint(event) {
+    const bounds = this.canvas.getBoundingClientRect();
+    return {
+      x: event.clientX - bounds.left - this.canvas.clientLeft,
+      y: event.clientY - bounds.top - this.canvas.clientTop
+    };
+  }
+
+  axisAt(point) {
+    if (point.x >= this.plotWidth() + 4) return "price";
+    return point.y >= this.canvas.clientHeight - 24 ? "time" : "plot";
+  }
+
+  wheel(event) {
+    if (!this.bars.length || (!event.deltaX && !event.deltaY)) return;
+    event.preventDefault();
+    const {left, span} = this.currentWindow();
+    const width = this.plotWidth();
+    const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? width : 1;
+    if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+      this.setWindow(left + (event.deltaX || event.deltaY) * scale * span / width, span);
+      return;
+    }
+    const anchor = Math.max(0, Math.min(1, (this.localPoint(event).x - 4) / width));
+    this.zoom(left, span, anchor, Math.exp(Math.max(-2, Math.min(2, event.deltaY * scale / 500))));
+  }
+
+  beginDrag(event) {
+    if (!this.bars.length || !event.isPrimary || event.button !== 0) return;
+    const point = this.localPoint(event);
+    const {span, left, start} = this.currentWindow();
+    const axis = this.axisAt(point);
+    this.drag = {
+      id: event.pointerId,
+      ...point,
+      axis, span,
+      time: this.bars[start].time,
+      offset: left - start,
+      price: this.drawnPriceRange
+    };
+    this.canvas.setPointerCapture(event.pointerId);
+  }
+
+  pan(event) {
+    const {hover, drag} = this;
+    const axis = drag?.axis ?? this.axisAt(hover);
+    this.canvas.style.cursor = axis === "price" ? "ns-resize" : axis === "time"
+      ? "ew-resize" : drag ? "grabbing" : "crosshair";
+    if (event.pointerId !== drag?.id) {
+      this.draw();
+      return;
+    }
+
+    const width = this.plotWidth();
+    const dx = hover.x - drag.x;
+    const left = this.timeIndex(drag.time) + drag.offset;
+    if (axis === "time") {
+      this.zoom(left, drag.span, Math.max(0, Math.min(1, (drag.x - 4) / width)),
+        Math.exp(Math.max(-2, Math.min(2, dx / 180))));
+    } else if (axis === "price" && drag.price) {
+      const {low, high, top, bottom} = drag.price;
+      const anchor = Math.max(0, Math.min(1, (bottom - drag.y) / (bottom - top)));
+      const center = low + (high - low) * anchor;
+      const factor = Math.exp(Math.max(-3, Math.min(3, (hover.y - drag.y) / 150)));
+      this.priceRange = {low: center + (low - center) * factor, high: center + (high - center) * factor};
+      this.draw();
+    } else {
+      this.setWindow(left - dx * drag.span / width, drag.span);
+    }
+  }
+
+  drawCrosshair(bars, frame) {
+    const {hover, ctx, colors, drag, legend} = this;
+    const {start, left, slot, xAt, plotEnd, height, top, bottom, low, high} = frame;
+    const index = hover && hover.x >= 4 && hover.x < plotEnd && hover.y >= 0 && hover.y < height - 24
+      ? Math.floor(left + (hover.x - 4) / slot) - start
+      : -1;
+    const bar = !drag && bars[index];
+    if (legend) {
+      const shown = bar || bars.at(-1);
+      legend.textContent = shown ? [
+        this.timeLabel(shown.time), "开 " + this.priceLabel(shown.open), "高 " + this.priceLabel(shown.high),
+        "低 " + this.priceLabel(shown.low), "收 " + this.priceLabel(shown.close),
+        "量 " + this.volumeLabel(shown.volume)
+      ].join(" · ") : "";
+    }
+    if (!bar) return;
+    const x = Math.max(4, Math.min(plotEnd, xAt(index)));
+    ctx.strokeStyle = colors.text;
+    ctx.fillStyle = colors.text;
+    ctx.setLineDash([3, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, height - 24);
+    if (hover.y >= top && hover.y <= bottom) {
+      ctx.moveTo(4, hover.y);
+      ctx.lineTo(plotEnd, hover.y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (hover.y >= top && hover.y <= bottom) {
+      const price = high - (high - low) * (hover.y - top) / (bottom - top);
+      ctx.fillText(this.priceLabel(price), plotEnd + 7, hover.y);
+    }
+    const time = this.timeLabel(bar.time);
+    ctx.fillText(time, Math.max(4, Math.min(x, plotEnd - ctx.measureText(time).width)), height - 23);
+  }
+
+  draw() {
+    const {canvas, ctx, colors, indicator} = this;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (!width || !height) return;
+    const scale = window.devicePixelRatio || 1;
+    const pixelWidth = Math.round(width * scale);
+    const pixelHeight = Math.round(height * scale);
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.font = "11px system-ui, sans-serif";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+
+    const {start, end, left, span} = this.currentWindow();
+    const count = end - start;
+    if (this.followButton) this.followButton.hidden = !this.anchor;
+    if (!count) {
+      this.drawnPriceRange = undefined;
+      if (this.legend) this.legend.textContent = "";
+      ctx.fillStyle = colors.text;
+      ctx.textAlign = "center";
+      ctx.fillText(this.emptyLabel, width / 2, height / 2);
+      return;
+    }
+    const bars = this.bars.slice(start, end);
+    const first = bars[0], last = bars.at(-1);
+    const plotWidth = this.plotWidth();
+    const plotEnd = plotWidth + 4;
+    const slot = plotWidth / span;
+    const candleWidth = Math.min(slot * 0.68, 20);
+    const xAt = index => 4 + (start + index + 0.5 - left) * slot;
+    canvas.dataset.visibleBars = count;
+    canvas.dataset.leftSlot = left;
+    canvas.dataset.barSpacing = slot;
+    const top = 19;
+    const indicatorBottom = height - 27;
+    const volumeBottom = indicator ? indicatorBottom - 104 : indicatorBottom;
+    const bottom = volumeBottom - Math.round(height * 0.20);
+    let low = first.low, high = first.high, maxVolume = 1;
+    for (const bar of bars) {
+      low = Math.min(low, bar.low);
+      high = Math.max(high, bar.high);
+      maxVolume = Math.max(maxVolume, bar.volume);
+    }
+    const pad = high === low ? Math.max(0.01, Math.abs(high) * 0.01) : (high - low) * 0.07;
+    low = this.priceRange?.low ?? low - pad;
+    high = this.priceRange?.high ?? high + pad;
+    this.drawnPriceRange = {low, high, top, bottom};
+    const range = high - low;
+    canvas.dataset.priceSpan = range;
+    const y = price => top + (high - price) / range * (bottom - top);
+
+    for (let row = 0; row <= 4; row++) {
+      const level = high - row * range / 4;
+      ctx.strokeStyle = colors.grid;
+      ctx.beginPath();
+      ctx.moveTo(0, y(level));
+      ctx.lineTo(plotEnd, y(level));
+      ctx.stroke();
+      ctx.fillStyle = colors.text;
+      ctx.fillText(this.priceLabel(level), plotEnd + 7, y(level));
+    }
+    ctx.fillStyle = colors.text;
+    ctx.fillText("成交量", plotEnd + 7, bottom + 12);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(4, top, plotWidth, bottom - top);
+    ctx.clip();
+    ctx.lineWidth = Math.min(1, slot * 0.6);
+    bars.forEach((bar, index) => {
+      const x = xAt(index);
+      const color = bar.close >= bar.open ? colors.up : colors.down;
+      const bodyTop = Math.min(y(bar.open), y(bar.close));
+      const bodyHeight = Math.max(1, Math.abs(y(bar.open) - y(bar.close)));
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(x, y(bar.high));
+      ctx.lineTo(x, y(bar.low));
+      ctx.stroke();
+      if (bar.forming) {
+        ctx.setLineDash([3, 2]);
+        ctx.strokeRect(x - candleWidth / 2, bodyTop, candleWidth, bodyHeight);
+        ctx.setLineDash([]);
+      } else {
+        ctx.fillRect(x - candleWidth / 2, bodyTop, candleWidth, bodyHeight);
+      }
+    });
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(4, bottom + 8, plotWidth, volumeBottom - bottom - 8);
+    ctx.clip();
+    bars.forEach((bar, index) => {
+      const volumeHeight = bar.volume / maxVolume * (volumeBottom - bottom - 9);
+      ctx.fillStyle = bar.close >= bar.open ? colors.up : colors.down;
+      ctx.globalAlpha = bar.forming ? 0.23 : 0.48;
+      ctx.fillRect(xAt(index) - candleWidth / 2, volumeBottom - volumeHeight, candleWidth, volumeHeight);
+    });
+    ctx.restore();
+
+    if (this.lastPrice != null && end === this.bars.length) {
+      const level = y(this.lastPrice);
+      if (level >= top && level <= bottom) {
+        const color = last.close >= last.open ? colors.up : colors.down;
+        ctx.strokeStyle = color;
+        ctx.setLineDash([2, 3]);
+        ctx.beginPath();
+        ctx.moveTo(0, level);
+        ctx.lineTo(plotEnd, level);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = color;
+        ctx.fillText(this.priceLabel(this.lastPrice), plotEnd + 7, level);
+      }
+    }
+    indicator?.(ctx, {top: volumeBottom + 8, bottom: indicatorBottom, plotEnd, xAt, candleWidth, start, count});
+
+    ctx.fillStyle = colors.text;
+    for (const index of new Set([0, Math.floor(count / 2), count - 1])) {
+      const label = this.timeLabel(bars[index].time);
+      const labelWidth = ctx.measureText(label).width;
+      const offset = Math.max(1, Math.min(plotEnd - labelWidth, xAt(index) - labelWidth / 2));
+      ctx.fillText(label, offset, height - 13);
+    }
+    ctx.fillText(this.timeCaption, plotEnd + 7, height - 13);
+    this.drawCrosshair(bars, {start, left, slot, xAt, plotEnd, height, top, bottom, low, high});
+    this.onDraw(bars);
+  }
+};
+</script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
 const state={view:null,side:"BUY",type:"LIMIT",tf:60000000000,seq:0,
-  epochMs:null,hist:{},histLoading:{},
-  chart:{zoom:90,offset:-5,dragging:false,startX:0,startOffset:0}};
+  epochMs:null,hist:{},histLoading:{}};
 const rid=()=>"web-"+Date.now()+"-"+(state.seq++);
 const fmt=v=>v==null?"—":Number(v).toLocaleString("zh-CN");
 async function post(path,body){const r=await fetch(path,{method:"POST",
@@ -166,146 +529,85 @@ function renderOrderPanel(v){const a=v.account;const avail=Math.max(0,a.equity_u
     if(bid!=null&&ask!=null&&(state.side==="BUY"?px<bid*0.9:px>ask*1.9))
       hint("价格远离盘口：将作为挂单等待，短期不会成交",false)}
 }
-function renderChart(v){
-  const live=v.market.klines[state.tf]||[];
-  const forming=(v.market.forming||{})[state.tf];
-  const liveAll=forming?live.concat([forming]):live;
-  const bars=(state.hist[state.tf]||[]).concat(liveAll);
-  const cvs=$("kline"),ctx=cvs.getContext("2d");
-  ctx.clearRect(0,0,cvs.width,cvs.height);
-  if(!bars.length){ctx.fillStyle="#5b6676";ctx.font="13px system-ui";ctx.textAlign="center";
-    ctx.fillText("数据不足：公开成交 tape 尚无数据",cvs.width/2,cvs.height/2);return}
-  const c=state.chart;
-  const z=Math.min(Math.max(c.zoom,Math.min(10,bars.length)),bars.length);
-  const off=Math.min(Math.max(c.offset,-(z-1)),Math.max(0,bars.length-z));
-  const end=bars.length-off, view=bars.slice(Math.max(0,end-z),end);
-  const n=view.length;c.total=bars.length;
+const ownerClock = new Intl.DateTimeFormat("zh-CN", {hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"});
+const ownerDay = new Intl.DateTimeFormat("zh-CN", {year: "numeric", month: "2-digit", day: "2-digit"});
+const ownerHour = new Intl.DateTimeFormat("zh-CN", {month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+const ownerChart = new window.CandlestickChart($("kline"), {
+  defaultCount: 90,
+  priceLabel: fmt,
+  volumeLabel: fmt,
+  legend: $("kline-legend"),
+  followButton: $("kline-latest"),
+  timeLabel: time => {
+    if (state.epochMs === null) return "";
+    const date = new Date(state.epochMs + time / 1e6);
+    if (state.tf >= 86_400e9) return ownerDay.format(date);
+    if (state.tf >= 3_600e9) return ownerHour.format(date);
+    return ownerClock.format(date);
+  },
+  emptyLabel: "数据不足：公开成交 tape 尚无数据",
+  colors: {grid: "#161c26", text: "#8b97a8", up: "#2ebd85", down: "#f6465d"}
+});
 
-  const collect=v.collection_mode;
-  const W=cvs.width,H=cvs.height,padR=70,padT=8,axisH=22,volH=54;
-  const macdH=collect?0:96,gap=collect?0:8;
-  const priceTop=padT,priceH=H-padT-axisH-volH-macdH-gap*2;
-  const volTop=priceTop+priceH+gap;
-  const macdTop=volTop+volH+gap;
-
-  let macdLine=[],signalLine=[],histArr=[];
-  if(!collect&&bars.length>1){
-    const closes=bars.map(b=>b.close);
-    const ema=(vals,len)=>{const k=2/(len+1);const out=[];let prev=vals[0];
-      for(let i=0;i<vals.length;i++){prev=vals[i]*k+prev*(1-k);out.push(prev)}return out};
-    const e12=ema(closes,12),e26=ema(closes,26);
-    macdLine=closes.map((_,i)=>e12[i]-e26[i]);
-    signalLine=ema(macdLine,9);
-    histArr=macdLine.map((m,i)=>m-signalLine[i]);
-  }
-
-  const vBars=view;
-  let hi=-1e18,lo=1e18,maxVol=0;
-  for(const b of vBars){hi=Math.max(hi,b.high);lo=Math.min(lo,b.low);maxVol=Math.max(maxVol,b.volume)}
-  const range=(hi-lo)||Math.max(1,hi*0.01);hi+=range*.06;lo-=range*.06;
-  const bw=(W-padR)/z;
-  const xAt=i=>bw*i+bw/2;
-
-  const niceStep=(rg,count)=>{const raw=rg/count;const pow=10**Math.floor(Math.log10(raw));
-    for(const cc of [1,2,2.5,5,10]){if(raw<=cc*pow)return cc*pow}return 10*pow};
-  const priceStep=niceStep(hi-lo,5);
-  ctx.font="10px ui-monospace,monospace";ctx.textAlign="left";
-  for(let p=Math.ceil(lo/priceStep)*priceStep;p<=hi;p+=priceStep){
-    const yy=Math.round(priceTop+(hi-p)/(hi-lo)*priceH);
-    ctx.strokeStyle="#161c26";ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(W-padR,yy);ctx.stroke();
-    ctx.fillStyle="#5b6676";ctx.fillText(p.toLocaleString("zh-CN"),W-padR+6,yy+3);
-  }
-
-  for(let i=0;i<n;i++){
-    const b=vBars[i];const up=b.close>=b.open;
-    const h=maxVol?Math.round(b.volume/maxVol*volH):0;
-    ctx.fillStyle=up?"rgba(46,189,133,.55)":"rgba(246,70,93,.55)";
-    ctx.fillRect(xAt(i)-Math.max(1,bw*.3),volTop+volH-h,Math.max(2,bw*.6),h);
-  }
-  ctx.fillStyle="#5b6676";ctx.font="10px system-ui";
-  ctx.fillText("成交量",4,volTop+10);
-  ctx.strokeStyle="#1c222c";ctx.beginPath();ctx.moveTo(0,volTop+volH+gap/2);ctx.lineTo(W-padR,volTop+volH+gap/2);ctx.stroke();
-
-  const bodyW=Math.max(1,bw*.6);
-  vBars.forEach((b,i)=>{
-    const up=b.close>=b.open,col=up?"#2ebd85":"#f6465d";const x=xAt(i);
-    ctx.strokeStyle=col;ctx.beginPath();ctx.moveTo(x,priceTop+(hi-b.high)/(hi-lo)*priceH);
-    ctx.lineTo(x,priceTop+(hi-b.low)/(hi-lo)*priceH);ctx.stroke();
-    ctx.fillStyle=col;const top=priceTop+(hi-Math.max(b.open,b.close))/(hi-lo)*priceH;
-    const h=Math.max(1,(Math.abs(b.open-b.close))/(hi-lo)*priceH);
-    ctx.fillRect(x-bodyW/2,top,bodyW,h);
+function exponentialAverage(values, period) {
+  const weight = 2 / (period + 1);
+  let previous = values[0];
+  return values.map(value => {
+    previous = value * weight + previous * (1 - weight);
+    return previous;
   });
+}
 
-  const lastB=vBars[n-1];
-  if(lastB&&v.market.last_ticks!=null){
-    const lastUp=lastB.close>=lastB.open;
-    const lineCol=lastUp?"#2ebd85":"#f6465d";
-    const ly=Math.round(priceTop+(hi-v.market.last_ticks)/(hi-lo)*priceH);
-    ctx.strokeStyle=lineCol;ctx.setLineDash([2,3]);ctx.beginPath();
-    ctx.moveTo(0,ly);ctx.lineTo(W-padR,ly);ctx.stroke();ctx.setLineDash([]);
-    const label=v.market.last_ticks.toLocaleString("zh-CN");
-    ctx.font="10px ui-monospace,monospace";
-    const tw=ctx.measureText(label).width+10;
-    ctx.fillStyle=lineCol;ctx.fillRect(W-padR+2,ly-9,tw,16);
-    ctx.fillStyle="#0b0e14";ctx.fillText(label,W-padR+7,ly+3);
-  }
-
-  if(!collect){
-    const viewMacd=macdLine.slice(macdLine.length-n);
-    const viewSignal=signalLine.slice(signalLine.length-n);
-    const viewHist=histArr.slice(histArr.length-n);
-    const mHi=Math.max(0.0001,...viewHist,...viewMacd,...viewSignal);
-    const mLo=Math.min(-0.0001,...viewHist,...viewMacd,...viewSignal);
-    const mRange=Math.max(mHi-mLo,0.0001);
-    const yM=val=>macdTop+(mHi-val)/mRange*macdH;
-    const zeroY=yM(0);
-    ctx.strokeStyle="#1c222c";ctx.beginPath();ctx.moveTo(0,zeroY);ctx.lineTo(W-padR,zeroY);ctx.stroke();
-    for(let i=0;i<n;i++){
-      const hv=viewHist[i];const y0=zeroY,y1=yM(hv);
-      const rising=i===0?hv>=0:hv>=viewHist[i-1];
-      ctx.fillStyle=hv>=0?(rising?"rgba(46,189,133,.8)":"rgba(46,189,133,.35)")
-                         :(rising?"rgba(246,70,93,.35)":"rgba(246,70,93,.8)");
-      const top=Math.min(y0,y1);ctx.fillRect(xAt(i)-bodyW/2,top,bodyW,Math.max(1,Math.abs(y1-y0)));
+function macdOverlay(bars) {
+  const close = bars.map(bar => bar.close);
+  const fast = exponentialAverage(close, 12);
+  const slow = exponentialAverage(close, 26);
+  const macd = fast.map((value, index) => value - slow[index]);
+  const signal = exponentialAverage(macd, 9);
+  const histogram = macd.map((value, index) => value - signal[index]);
+  return (ctx, {top, bottom, plotEnd, xAt, candleWidth, start, count}) => {
+    const lines = [macd, signal, histogram].map(values => values.slice(start, start + count));
+    const values = lines.flat();
+    const high = Math.max(0.0001, ...values), low = Math.min(-0.0001, ...values);
+    const y = value => top + (high - value) / (high - low) * (bottom - top);
+    const zero = y(0);
+    ctx.strokeStyle = "#1c222c";
+    ctx.beginPath();
+    ctx.moveTo(0, zero);
+    ctx.lineTo(plotEnd, zero);
+    ctx.stroke();
+    lines[2].forEach((value, index) => {
+      const point = y(value);
+      ctx.fillStyle = value >= 0 ? "rgba(46,189,133,.65)" : "rgba(246,70,93,.65)";
+      ctx.fillRect(xAt(index) - candleWidth / 2, Math.min(point, zero), candleWidth, Math.max(1, Math.abs(point - zero)));
+    });
+    for (const [series, color] of [[lines[0], "#2962ff"], [lines[1], "#ff6d00"]]) {
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      series.forEach((value, index) => {
+        if (index === 0) ctx.moveTo(xAt(index), y(value));
+        else ctx.lineTo(xAt(index), y(value));
+      });
+      ctx.stroke();
     }
-    const drawLine=(vals,col)=>{ctx.strokeStyle=col;ctx.lineWidth=1.4;ctx.beginPath();
-      vals.forEach((val,i)=>{const x=xAt(i),y=yM(val);i===0?ctx.moveTo(x,y):ctx.lineTo(x,y)});ctx.stroke();ctx.lineWidth=1};
-    drawLine(viewMacd,"#2962ff");drawLine(viewSignal,"#ff6d00");
-    ctx.fillStyle="#5b6676";ctx.font="10px system-ui";
-    ctx.fillText("MACD 12 26 9",4,macdTop+10);
-    const mv=viewMacd[n-1];
-    if(mv!=null){const my=yM(mv);const label=mv.toFixed(2);
-      ctx.font="10px ui-monospace,monospace";const tw=ctx.measureText(label).width+10;
-      ctx.fillStyle="#2962ff";ctx.fillRect(W-padR+2,my-8,tw,15);
-      ctx.fillStyle="#fff";ctx.fillText(label,W-padR+7,my+3)}
-  }
+    ctx.fillStyle = "#8b97a8";
+    ctx.fillText("MACD 12 26 9", 4, top + 6);
+    ctx.fillStyle = "#5d9aff";
+    ctx.fillText(lines[0].at(-1).toFixed(2), plotEnd + 7, y(lines[0].at(-1)));
+  };
+}
 
-  if(n&&state.epochMs!==null){
-    ctx.fillStyle="#5b6676";ctx.font="10px ui-monospace,monospace";ctx.textAlign="center";
-    const span=Math.max(state.tf,(view[n-1].start_ns-view[0].start_ns)+state.tf);
-    const target=Math.max(2,Math.floor(cvs.width/170));
-    const NICE=[1e9,5e9,15e9,3e10,6e10,12e10,3e11,6e11,12e11,24e11,48e11,96e11,
-      192e11,384e11,768e11,1536e11,3072e11,6144e11,12288e11,24576e11,49152e11,98304e11];
-    let step=NICE[NICE.length-1];
-    for(const cand of NICE){if(cand*target>=span){step=cand;break}}
-    const p2=x=>String(x).padStart(2,"0");
-    const firstT=Math.ceil(view[0].start_ns/step)*step;
-    let lastIdx=-1,lastTxt="";
-    for(let t=firstT;t<=end*state.tf;t+=step){
-      const idx=Math.round((t-view[0].start_ns)/state.tf);
-      if(idx<0||idx===lastIdx)continue;
-      const d=new Date(state.epochMs+t/1e6);
-      let txt;
-      if(step>=24e11)txt=`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`;
-      else if(step>=36e11)txt=`${p2(d.getMonth()+1)}/${p2(d.getDate())} ${p2(d.getHours())}:00`;
-      else txt=`${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
-      if(txt===lastTxt)continue;
-      lastTxt=txt;lastIdx=idx;
-      const x=xAt(idx);
-      ctx.fillText(txt,x,cvs.height-6);
-      ctx.strokeStyle="#1c222c";ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,cvs.height-axisH);ctx.stroke();
-    }
-  }
-  ctx.textAlign="left";
+function renderChart(view) {
+  if (!view) return;
+  const live = view.market.klines[state.tf] || [];
+  const forming = view.market.forming?.[state.tf];
+  const history = [...(state.hist[state.tf] || []), ...live];
+  if (forming) history.push(forming);
+  const bars = history.map(bar => ({...bar, time: bar.start_ns, forming: bar === forming}));
+  ownerChart.setData(bars, {
+    lastPrice: view.market.last_ticks,
+    indicator: !view.collection_mode && bars.length > 1 ? macdOverlay(bars) : undefined
+  });
 }
 function renderAssets(v){const a=v.account;const un=a.equity_units-a.wallet_units;
   const rows=[["账户权益",fmt(a.equity_units)],["可用余额",fmt(Math.max(0,a.equity_units-a.reserved_units))],
@@ -358,7 +660,7 @@ document.querySelectorAll("nav [data-view]").forEach(x=>x.onclick=()=>{
   3600000000000:"1h",14400000000000:"4h",86400000000000:"1D"};
   const host=$("tf-tabs");for(const [ns,label] of Object.entries(names)){
   const b=document.createElement("button");b.textContent=label;if(String(ns)===String(state.tf))b.className="on";
-  b.onclick=()=>{state.tf=Number(ns);state.chart.offset=0;
+  b.onclick=()=>{state.tf=Number(ns);ownerChart.reset(true);
     host.querySelectorAll("button").forEach(x=>x.classList.remove("on"));
     b.classList.add("on");loadHistory(state.tf);renderChart(state.view)};host.appendChild(b)}})();
 async function loadHistory(tf){
@@ -368,33 +670,5 @@ async function loadHistory(tf){
     if(r.bars)state.hist[tf]=r.bars}catch(e){/* 采集态无历史端点 */}
   state.histLoading[tf]=false;
   if(state.view)renderChart(state.view)}
-/* ---------- 图表交互：滚轮缩放 / 拖拽平移 / 双击复位 ---------- */
-(function initChartZoomPan(){
-  const cvs=$("kline");
-  const clampZoom=z=>Math.min(Math.max(z,5),Math.max(10,state.chart.total||10));
-  cvs.addEventListener("wheel",e=>{e.preventDefault();
-    const v=state.view;if(!v)return;
-    if(!state.chart.total)return;
-    const f=e.deltaY>0?1.2:1/1.2;
-    state.chart.zoom=clampZoom(Math.round(state.chart.zoom*f));
-    renderChart(state.view)},{passive:false});
-  cvs.addEventListener("mousedown",e=>{state.chart.dragging=true;
-    state.chart.startX=e.clientX;state.chart.startOffset=state.chart.offset;
-    cvs.style.cursor="grabbing"});
-  window.addEventListener("mousemove",e=>{if(!state.chart.dragging||!state.view)return;
-    if(!state.chart.total)return;
-    const rect=cvs.getBoundingClientRect();
-    const bw=(cvs.width-70)/Math.max(1,state.chart.zoom);
-    const dx=(e.clientX-state.chart.startX)*(cvs.width/rect.width);
-    const zLim=Math.max(1,state.chart.zoom);
-    state.chart.offset=Math.min(Math.max(state.chart.startOffset+Math.round(dx/bw),-(zLim-1)),
-      Math.max(0,state.chart.total-state.chart.zoom));
-    renderChart(state.view)});
-  window.addEventListener("mouseup",()=>{if(state.chart.dragging){state.chart.dragging=false;
-    cvs.style.cursor="crosshair"}});
-  cvs.addEventListener("dblclick",()=>{state.chart.zoom=90;state.chart.offset=-5;
-    if(state.view)renderChart(state.view)});
-  window.__chart=state.chart;
-})();
 refresh();setInterval(refresh,400);
 </script></body></html>

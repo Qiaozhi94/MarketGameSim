@@ -43,7 +43,9 @@ def write_history(
     return path
 
 
-def make_replay(tmp_path: Path, *, change_future: bool = False) -> ReplaySession:
+def make_replay(
+    tmp_path: Path, *, change_future: bool = False, warmup: int | None = 144
+) -> ReplaySession:
     tmp_path.mkdir()
     minutes = load_bars(
         write_history(
@@ -75,7 +77,7 @@ def make_replay(tmp_path: Path, *, change_future: bool = False) -> ReplaySession
         ),
         period_seconds=DAY_SECONDS,
     )
-    return ReplaySession(minutes, warmup=144, hours=hours, days=days, symbol="BTC/USDT")
+    return ReplaySession(minutes, warmup=warmup, round_minutes=52, hours=hours, days=days)
 
 
 @contextmanager
@@ -130,13 +132,24 @@ def test_terminal_serves_five_synchronized_chart_windows_without_future_data(tmp
         status, page = request(port, "GET", "/")
         assert status == 200
         assert "交易系统研究室" in page
+        assert '<script src="/candlestick-chart.js"></script>' in page
+        status, chart_script = request(port, "GET", "/candlestick-chart.js")
+        assert status == 200
+        assert "window.CandlestickChart" in chart_script
         initial = view(port)
         assert initial["phase"] == "playing"
         assert initial["remaining"] == 52
         assert initial.get("symbol") is None
         charts = initial["charts"]
         assert set(charts) == PERIODS
-        assert all(len(series["closed"]) == 24 for series in charts.values())
+        assert {period: len(series["closed"]) for period, series in charts.items()} == {
+            "1m": 144,
+            "5m": 28,
+            "1h": 97,
+            "4h": 24,
+            "1w": 24,
+        }
+        assert charts["1m"]["closed"][0]["start_minute"] == -144
         assert charts["1m"]["closed"][-1]["start_minute"] == -1
         assert charts["1m"]["closed"][-1]["close"] == 24_400
         forming = charts["5m"]["forming"]
@@ -216,3 +229,33 @@ def test_terminal_rejects_bad_json_and_stale_revisions_without_changing_state(tm
         assert status == 400
         assert error["error"]
         assert view(port) == queued
+
+
+def test_random_openings_stay_inside_the_real_history_and_can_replay(tmp_path, monkeypatch):
+    monkeypatch.setattr("apps.trading_room.replay.randrange", lambda first, last: first)
+    session = make_replay(tmp_path / "early", warmup=None)
+    with running_terminal(session) as port:
+        opened = view(port)
+        assert opened["remaining"] == 52
+        assert opened["can_randomize"] is True
+        assert len(opened["charts"]["1m"]["closed"]) == 72
+        assert opened["charts"]["1m"]["closed"][-1]["close"] == 17_200
+        state = opened
+        for _ in range(52):
+            state = perform_action(port, state, "step")
+        assert state["charts"]["1m"]["closed"][-1]["close"] == 22_400
+        assert state["historical_start"] == "2024-02-28T16:12:00+00:00"
+
+        restarted = perform_action(port, state, "restart")
+        assert restarted["charts"] == opened["charts"]
+        for _ in range(52):
+            restarted = perform_action(port, restarted, "step")
+        next_round = perform_action(port, restarted, "randomize")
+        assert len(next_round["charts"]["1m"]["closed"]) == 73
+        assert next_round["remaining"] == 52
+        assert next_round["historical_start"] is None
+
+    monkeypatch.setattr("apps.trading_room.replay.randrange", lambda first, last: last - 1)
+    late = make_replay(tmp_path / "late", warmup=None).view()
+    assert len(late["charts"]["1m"]["closed"]) == 144
+    assert late["remaining"] == 52

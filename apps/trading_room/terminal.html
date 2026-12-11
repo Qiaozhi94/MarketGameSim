@@ -19,7 +19,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--text); }
-main { width: min(1400px, 100% - 40px); margin: 34px auto; }
+main { width: calc(100% - 40px); margin: 34px auto; }
 h1, h2, p, dl { margin: 0; }
 h1 { font-size: clamp(26px, 4vw, 40px); letter-spacing: -.04em; }
 h2 { font-size: 16px; }
@@ -45,7 +45,9 @@ dd { margin: 2px 0 0; font-size: clamp(15px, 2.2vw, 23px); font-weight: 620; }
 .chart-title { margin-bottom: 4px; }
 .periods { gap: 5px; }
 .periods button { padding-inline: 9px; min-height: 32px; font-size: 13px; }
-canvas { display: block; width: 100%; height: 360px; }
+canvas { display: block; width: 100%; height: clamp(360px, 48vh, 640px); cursor: grab; touch-action: pan-y; }
+canvas:active { cursor: grabbing; }
+.chart-legend { display: block; min-height: 1.55em; font-size: 12px; }
 .ticket { display: flex; flex-direction: column; gap: 12px; }
 .ticket label { display: flex; justify-content: space-between; }
 input[type=range] { width: 100%; margin: 0; accent-color: var(--up); }
@@ -86,7 +88,11 @@ th { color: var(--muted); font-weight: normal; border-bottom: 1px solid var(--bo
     <button id="play" disabled>播放</button>
     <button id="step" disabled>单步 +1 分钟</button>
     <label for="speed">速度</label>
-    <select id="speed" disabled><option value="1000">1×</option><option value="250">4×</option><option value="84">12×</option></select>
+    <select id="speed" disabled>
+      <option value="60000">1×</option><option value="5000">12×</option>
+      <option value="1000" selected>60×</option><option value="250">240×</option>
+      <option value="100">600×</option>
+    </select>
   </div>
   <dl aria-label="账户">
     <div><dt>最新价 · USDT</dt><dd id="quote">—</dd></div>
@@ -106,8 +112,11 @@ th { color: var(--muted); font-weight: normal; border-bottom: 1px solid var(--bo
           <button data-period="1w" aria-pressed="false">周线</button>
         </nav>
       </div>
-      <canvas id="chart" role="img" aria-label="K 线与成交量图" aria-describedby="chart-state"></canvas>
+      <output id="chart-legend" class="chart-legend muted number"></output>
+      <canvas id="chart" role="img" aria-label="K 线与成交量图" aria-describedby="chart-state chart-controls"></canvas>
       <p id="chart-state" class="muted">正在载入行情…</p>
+      <small id="chart-controls">滚轮缩放 · 拖动平移 · 双击复位</small>
+      <button id="chart-latest" type="button" hidden>回到最新</button>
     </div>
     <section class="panel ticket" aria-labelledby="order-title">
       <h2 id="order-title">市价委托</h2>
@@ -126,7 +135,10 @@ th { color: var(--muted); font-weight: normal; border-bottom: 1px solid var(--bo
   <p id="error" role="alert"></p>
   <section class="panel result" id="result" aria-live="polite" hidden>
     <div><h2 id="outcome"></h2><p id="net" class="number"></p></div>
-    <button id="restart" class="primary">重开本局</button>
+    <div class="ticket-actions">
+      <button id="restart">重开本局</button>
+      <button id="randomize" class="primary" hidden>随机新局</button>
+    </div>
   </section>
   <section class="panel history">
     <h2>成交记录</h2>
@@ -139,12 +151,11 @@ th { color: var(--muted); font-weight: normal; border-bottom: 1px solid var(--bo
     </div>
   </section>
 </main>
+<script src="/candlestick-chart.js"></script>
 <script>
 "use strict";
 
 const element = id => document.getElementById(id);
-const chart = element("chart");
-const context = chart.getContext("2d");
 const periodButtons = [...document.querySelectorAll("[data-period]")];
 const quotes = new Intl.NumberFormat("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const amounts = new Intl.NumberFormat("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 5});
@@ -157,80 +168,39 @@ let pausePending = false;
 let busy = false;
 let timer;
 
+const replayChart = new window.CandlestickChart(element("chart"), {
+  priceLabel: price => quotes.format(price),
+  volumeLabel: value => volume.format(value),
+  legend: element("chart-legend"),
+  followButton: element("chart-latest"),
+  timeLabel: minute => minute > 0 ? "+" + minute : String(minute),
+  timeCaption: "相对分钟",
+  onDraw: bars => {
+    const latest = bars.at(-1);
+    const formingLabel = latest.forming ? "最右侧为形成中 K 线 · " : "";
+    element("chart-state").textContent = (bars.length - Number(latest.forming)) +
+      " 根已收盘 · " + formingLabel + "图窗末根价格 " + quotes.format(latest.close) +
+      " · 量 " + volume.format(latest.volume) + " BTC";
+  }
+});
+
 function turnLabel(minute) {
-  return minute > 0 ? `+${minute}` : String(minute);
+  return minute > 0 ? "+" + minute : String(minute);
 }
 
 function draw() {
   if (!state) return;
   const series = state.charts[selectedPeriod];
-  const bars = series.forming ? [...series.closed, series.forming] : series.closed;
-  const latest = bars.at(-1);
-  element("chart-state").textContent =
-    `${series.closed.length} 根已收盘 · ${series.forming ? "最右侧为形成中 K 线 · " : ""}` +
-    `最新一根收盘或最新价 ${quotes.format(latest.close / 100)} · 量 ${volume.format(latest.volume_units / 1e8)} BTC`;
-  const {width, height} = chart.getBoundingClientRect();
-  const scale = window.devicePixelRatio || 1;
-  chart.width = Math.round(width * scale);
-  chart.height = Math.round(height * scale);
-  context.setTransform(scale, 0, 0, scale, 0, 0);
-
-  const low = Math.min(...bars.map(bar => bar.low));
-  const high = Math.max(...bars.map(bar => bar.high));
-  const maxVolume = Math.max(1, ...bars.map(bar => bar.volume_units));
-  const pad = Math.max(1, (high - low) * 0.07);
-  const top = 19;
-  const bottom = height * 0.72;
-  const volumeBottom = height - 27;
-  const plotEnd = width - 82;
-  const slot = (plotEnd - 8) / bars.length;
-  const candleWidth = Math.max(2, Math.min(slot * 0.58, 20));
-  const y = price => top + (high + pad - price) / (high - low + 2 * pad) * (bottom - top);
-  context.font = "11px system-ui, sans-serif";
-  context.textBaseline = "middle";
-  for (let row = 0; row <= 4; row++) {
-    const level = top + row * (bottom - top) / 4;
-    context.strokeStyle = "#314141";
-    context.beginPath();
-    context.moveTo(0, level);
-    context.lineTo(plotEnd, level);
-    context.stroke();
-    context.fillStyle = "#a4b7b1";
-    context.fillText(quotes.format((high + pad - row * (high - low + 2 * pad) / 4) / 100), plotEnd + 7, level);
-  }
-  context.fillStyle = "#a4b7b1";
-  context.fillText("成交量", plotEnd + 7, bottom + 12);
-  bars.forEach((bar, index) => {
-    const x = 4 + (index + 0.5) * slot;
-    const forming = bar === series.forming;
-    const color = bar.close >= bar.open ? "#73dbb3" : "#ff9c94";
-    const bodyTop = Math.min(y(bar.open), y(bar.close));
-    const bodyHeight = Math.max(1, Math.abs(y(bar.open) - y(bar.close)));
-    const volumeHeight = bar.volume_units / maxVolume * (volumeBottom - bottom - 9);
-    context.strokeStyle = color;
-    context.fillStyle = color;
-    context.beginPath();
-    context.moveTo(x, y(bar.high));
-    context.lineTo(x, y(bar.low));
-    context.stroke();
-    if (forming) {
-      context.setLineDash([3, 2]);
-      context.strokeRect(x - candleWidth / 2, bodyTop, candleWidth, bodyHeight);
-      context.setLineDash([]);
-    } else {
-      context.fillRect(x - candleWidth / 2, bodyTop, candleWidth, bodyHeight);
-    }
-    context.globalAlpha = forming ? 0.23 : 0.48;
-    context.fillRect(x - candleWidth / 2, volumeBottom - volumeHeight, candleWidth, volumeHeight);
-    context.globalAlpha = 1;
-    if (index === 0 || index === Math.floor(bars.length / 2) || index === bars.length - 1) {
-      const label = turnLabel(bar.start_minute);
-      context.fillStyle = "#a4b7b1";
-      context.fillText(label, Math.max(1, x - context.measureText(label).width / 2), height - 13);
-    }
-  });
-  context.fillStyle = "#a4b7b1";
-  context.fillText("相对分钟", plotEnd + 7, height - 13);
+  const history = series.forming ? [...series.closed, series.forming] : series.closed;
+  replayChart.setData(history.map(bar => ({
+    time: bar.start_minute,
+    open: bar.open / 100,
+    high: bar.high / 100,
+    low: bar.low / 100,
+    close: bar.close / 100,
+    volume: bar.volume_units / 1e8,
+    forming: bar === series.forming
+  })));
 }
 
 function render() {
@@ -258,6 +228,8 @@ function render() {
 
   element("result").hidden = !finished;
   element("restart").disabled = busy;
+  element("randomize").hidden = !state.can_randomize;
+  element("randomize").disabled = busy;
   if (finished) {
     const value = state.net_pnl_units / 100000;
     const lossLabel = value === 0 ? "持平 · 未通关" : "亏损 · 未通关";
@@ -309,6 +281,10 @@ async function send(action, percent) {
       throw new Error(payload.error || "操作失败");
     }
     state = payload;
+    if (action === "restart" || action === "randomize") {
+      replayChart.reset();
+      playing = true;
+    }
   } catch (error) {
     playing = false;
     element("error").textContent = error.message;
@@ -325,6 +301,7 @@ async function send(action, percent) {
 
 for (const button of periodButtons) {
   button.onclick = () => {
+    if (selectedPeriod !== button.dataset.period) replayChart.reset();
     selectedPeriod = button.dataset.period;
     for (const option of periodButtons) option.setAttribute("aria-pressed", option === button);
     draw();
@@ -340,17 +317,17 @@ element("play").onclick = () => {
   schedule();
 };
 element("speed").onchange = schedule;
-for (const action of ["step", "cancel", "restart"]) element(action).onclick = () => send(action);
+for (const action of ["step", "cancel", "restart", "randomize"]) element(action).onclick = () => send(action);
 for (const side of ["buy", "sell"]) element(side).onclick = () => send(side, Number(element("size").value));
 element("size").oninput = () => { element("size-value").textContent = `${element("size").value}%`; };
-new ResizeObserver(draw).observe(chart);
-
 fetch("/api/state").then(response => {
   if (!response.ok) throw new Error("无法载入回放状态");
   return response.json();
 }).then(initial => {
   state = initial;
+  playing = state.phase === "playing";
   render();
+  schedule();
 }).catch(() => {
   element("error").textContent = "无法载入回放状态，请确认本地服务运行后刷新页面。";
 });

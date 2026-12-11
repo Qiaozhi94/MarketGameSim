@@ -14,19 +14,29 @@ const python = process.env.REPLAY_PYTHON || join(project, '.venv/bin/python');
 const env = {...process.env, PYTHONPATH: 'src', PYTHONDONTWRITEBYTECODE: '1'};
 const periods = ['1m', '5m', '1h', '4h', '1w'];
 
-function start(paths) {
-  const [minute, hour, day] = paths;
-  const server = spawn(python, ['-m', 'apps.trading_room', minute, '--hours', hour,
-    '--days', day, '--port', '0'], {
+function startServer(args) {
+  const server = spawn(python, ['-u', '-m', ...args], {
     cwd: project, env,
     stdio: ['ignore', 'pipe', 'inherit']
   });
   const url = new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.once('exit', code => reject(new Error(`Replay server exited with status ${code}`)));
-    server.stdout.once('data', row => resolve(row.toString().trim().split(' ').at(-1)));
+    server.once('exit', code => reject(new Error('Server exited with status ' + code)));
+    let output = '';
+    server.stdout.on('data', chunk => {
+      output += chunk.toString();
+      const address = output.match(/http:\/\/127\.0\.0\.1:\d+(?=\s)/);
+      if (address) resolve(address[0]);
+    });
   });
   return [server, url];
+}
+
+function start(paths, fixedOpening = true) {
+  const [minute, hour, day] = paths;
+  const args = ['apps.trading_room', minute, '--hours', hour, '--days', day, '--port', '0'];
+  if (fixedOpening) args.push('--warmup', '144');
+  return startServer(args);
 }
 
 async function expectedFromCsv(path) {
@@ -51,6 +61,139 @@ async function expectedFromCsv(path) {
   return {net: Number(pnl), units: [units, half, units - half].map(Number), fees: amounts.map(Number)};
 }
 
+async function pause(page) {
+  await page.waitForFunction(() => document.querySelector('#play').textContent === '暂停');
+  await page.locator('#play').click();
+  await page.waitForFunction(() => document.querySelector('#play').textContent === '播放');
+}
+
+function viewport(chart) {
+  return chart.evaluate(canvas => ({
+    left: Number(canvas.dataset.leftSlot),
+    spacing: Number(canvas.dataset.barSpacing),
+    visible: Number(canvas.dataset.visibleBars),
+    priceRange: Number(canvas.dataset.priceSpan)
+  }));
+}
+
+async function drag(page, x, y, dx, dy = 0) {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, {steps: 4});
+  await page.mouse.up();
+}
+
+async function checkChartNavigation(page, selector = '#chart') {
+  const chart = page.locator(selector);
+  const box = await chart.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  const initial = await viewport(chart);
+  assert.ok(initial.visible > 0);
+  const before = await chart.screenshot();
+  await drag(page, x, y, 72);
+  const panned = await viewport(chart);
+  assert.ok(panned.left < initial.left, 'dragging must work before zooming');
+  assert.notDeepEqual(await chart.screenshot(), before);
+  const latest = page.getByRole('button', {name: '回到最新'});
+  await latest.click();
+  assert.equal((await viewport(chart)).left, initial.left);
+
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(0, -180);
+  await page.waitForFunction(({selector, spacing}) =>
+    Number(document.querySelector(selector).dataset.barSpacing) > spacing,
+  {selector, spacing: initial.spacing});
+  const zoomed = await viewport(chart);
+  await drag(page, x, y, -80);
+  const moved = await viewport(chart);
+  assert.ok(moved.left > zoomed.left);
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(-45, 0);
+  await page.waitForFunction(({selector, left}) =>
+    Number(document.querySelector(selector).dataset.leftSlot) < left,
+  {selector, left: moved.left});
+
+  const legend = page.locator(selector + '-legend');
+  assert.match(await legend.innerText(), /开 .*高 .*低 .*收 .*量 /);
+  const priceX = box.x + box.width - 30;
+  const priceY = box.y + 60;
+  const scaleBefore = await viewport(chart);
+  await drag(page, priceX, priceY, 0, 36);
+  assert.ok((await viewport(chart)).priceRange > scaleBefore.priceRange);
+  await chart.dblclick({position: {x: box.width - 30, y: 60}});
+  assert.equal((await viewport(chart)).priceRange, scaleBefore.priceRange);
+  await chart.dblclick();
+  assert.deepEqual(await viewport(chart), initial);
+}
+
+async function checkOwnerChart(browser, replayPaths) {
+  const [owner, ownerReady] = startServer([
+    'market_game_sim.experiment.h2.owner_web', '--stage', 'free', '--port', '0'
+  ]);
+  const [replay, replayReady] = start(replayPaths);
+  const page = await browser.newPage({viewport: {width: 1320, height: 850}});
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    const url = await ownerReady;
+    const api = url + '/api/v1/h2/owner/session';
+    const snapshot = await (await page.request.get(api)).json();
+    await page.route(api, route => route.fulfill({json: snapshot}));
+    await page.addInitScript(() => {
+      const fillText = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+        if (this.canvas.id === 'kline' && text === 'MACD 12 26 9') window.ownerDrewMacd = true;
+        return fillText.call(this, text, ...args);
+      };
+    });
+    await page.goto(url);
+    await page.waitForFunction(() => window.ownerDrewMacd);
+    if (snapshot.history_available) {
+      await page.waitForFunction(() => Boolean(state.hist[state.tf]?.length));
+    }
+    await checkChartNavigation(page, '#kline');
+    assert.deepEqual(errors, []);
+    const script = await page.locator('#candlestick-chart').textContent();
+    const asset = await page.request.get((await replayReady) + '/candlestick-chart.js');
+    assert.equal(asset.status(), 200);
+    assert.equal(await asset.text(), script);
+  } finally {
+    await page.close();
+    owner.kill();
+    replay.kill();
+  }
+}
+
+async function checkRandomAutoplay(browser, paths) {
+  const [server, ready] = start(paths, false);
+  const page = await browser.newPage({viewport: {width: 1320, height: 850}});
+  try {
+    const url = await ready;
+    const state = async () => (await page.request.get(url + '/api/state')).json();
+    const initial = await state();
+    assert.equal(initial.remaining, 52);
+    assert.ok(initial.charts['1m'].closed.length >= 5 && initial.charts['1m'].closed.length <= 144);
+    await page.goto(url);
+    await page.waitForFunction(() => document.querySelector('#remaining').textContent === '51');
+    await pause(page);
+    assert.equal((await state()).remaining, 51);
+    await page.locator('#speed').selectOption('100');
+    await page.locator('#play').click();
+    await page.locator('#result').waitFor({state: 'visible'});
+    const finished = await state();
+    assert.equal(finished.phase, 'finished');
+    assert.equal(finished.charts['1m'].closed.length, initial.charts['1m'].closed.length + 52);
+    await page.locator('#randomize').click();
+    await pause(page);
+    const next = await state();
+    assert.equal(next.remaining, 52);
+    assert.notEqual(next.charts['1m'].closed.length, initial.charts['1m'].closed.length);
+  } finally {
+    await page.close();
+    server.kill();
+  }
+}
+
 async function run(browser, name, paths) {
   const [server, ready] = start(paths);
   const page = await browser.newPage({viewport: {width: 1320, height: 850}});
@@ -60,16 +203,19 @@ async function run(browser, name, paths) {
     const url = await ready;
     const api = async () => (await page.request.get(url + '/api/state')).json();
     await page.goto(url);
-    await page.waitForFunction(() => document.querySelector('#remaining').textContent === '52');
+    await pause(page);
     const initial = await api();
+    assert.equal(initial.remaining, 52);
     assert.equal(initial.symbol, null);
     for (const period of periods) {
       const tab = page.locator(`[data-period="${period}"]`);
       await tab.click();
       assert.equal(await tab.getAttribute('aria-pressed'), 'true');
-      assert.match(await page.locator('#chart-state').innerText(), /^24 根已收盘/);
+      const count = initial.charts[period].closed.length;
+      assert.ok(count > 0);
+      assert.ok((await page.locator('#chart-state').innerText()).startsWith(`${count} 根已收盘`));
       if (period !== '1m') assert.match(await page.locator('#chart-state').innerText(), /形成中/);
-      assert.equal(initial.charts[period].closed.length, 24);
+      await checkChartNavigation(page);
     }
     assert.deepEqual(await api(), initial);
     assert.equal(initial.charts['1h'].forming.close, name === 'historical' ? 6295802 : 24400);
@@ -133,7 +279,7 @@ async function run(browser, name, paths) {
     assert.equal(await page.locator('#remaining').innerText(), '15');
     await page.waitForTimeout(320);
     assert.equal(await page.locator('#remaining').innerText(), '15');
-    await page.locator('#speed').selectOption('84');
+    await page.locator('#speed').selectOption('100');
     await page.locator('#play').click();
     await page.locator('#result').waitFor({state: 'visible'});
     const result = await api();
@@ -149,6 +295,7 @@ async function run(browser, name, paths) {
     if (name === 'historical') await page.screenshot({path: join(output, 'trading-room-settled.png'), fullPage: true});
 
     const reset = await respond('restart');
+    await pause(page);
     assert.deepEqual({...reset, revision: initial.revision}, initial);
     await respond('buy');
     await respond('step');
@@ -179,13 +326,48 @@ async function openingScreenshots(browser, paths) {
   const page = await browser.newPage({viewport: {width: 1320, height: 850}});
   try {
     await page.goto(await ready);
-    await page.waitForFunction(() => document.querySelector('#remaining').textContent === '52');
+    await pause(page);
     const charts = [];
     for (const period of periods) {
       await page.locator(`[data-period="${period}"]`).click();
       charts.push(await page.locator('#chart').screenshot());
     }
     return charts;
+  } finally {
+    await page.close();
+    server.kill();
+  }
+}
+
+async function checkDenseHistory(browser, paths) {
+  const [server, ready] = start(paths, false);
+  const page = await browser.newPage({viewport: {width: 1920, height: 1000}});
+  try {
+    const url = await ready;
+    await page.goto(url);
+    await pause(page);
+    const initial = await (await page.request.get(url + '/api/state')).json();
+    const chart = page.locator('#chart');
+    const initialView = await viewport(chart);
+    assert.equal(initialView.visible, initial.charts['1m'].closed.length);
+    assert.ok(initialView.visible >= 360 && initialView.spacing < 5, 'minute view must draw hundreds of thin candles');
+    const box = await chart.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, -650);
+    await page.waitForFunction(spacing =>
+      Number(document.querySelector('#chart').dataset.barSpacing) > spacing, initialView.spacing);
+    const zoomed = await viewport(chart);
+    assert.ok(zoomed.visible < initialView.visible);
+    await page.mouse.wheel(0, 650);
+    await page.waitForFunction(spacing =>
+      Number(document.querySelector('#chart').dataset.barSpacing) < spacing, zoomed.spacing);
+    assert.ok((await viewport(chart)).visible > zoomed.visible);
+    await chart.dblclick();
+    await page.mouse.move(5, 5);
+    await page.screenshot({path: join(output, 'trading-room-dense.png'), fullPage: true});
+    assert.deepEqual(await (await page.request.get(url + '/api/state')).json(), initial);
+    return {minuteBars: initialView.visible, barSpacingPixels: initialView.spacing,
+      weeklyBars: initial.charts['1w'].closed.length};
   } finally {
     await page.close();
     server.kill();
@@ -214,11 +396,20 @@ async function main() {
     const originalScreens = await openingScreenshots(browser, fixturePaths(reference));
     const changedScreens = await openingScreenshots(browser, fixturePaths(altered));
     assert.deepEqual(changedScreens, originalScreens);
+    await checkRandomAutoplay(browser, historical);
+    await checkOwnerChart(browser, historical);
     const report = {
+      sharedOwnerAndReplayChart: true,
+      randomAutoplayAndChartNavigation: true,
       openingChartsUnchangedWithDifferentFuture: true,
       synthetic: await run(browser, 'synthetic', fixturePaths(reference)),
       historical: await run(browser, 'historical', historical)
     };
+    if (process.env.REPLAY_EXTENDED_HISTORY) {
+      const extended = ['1m', '1h', '1d'].map(period =>
+        join(process.env.REPLAY_EXTENDED_HISTORY, 'btcusdt-' + period + '-opening.csv'));
+      report.denseHistoricalChart = await checkDenseHistory(browser, extended);
+    }
     await fs.writeFile(join(output, 'journey-results.json'), JSON.stringify(report, null, 2) + '\n');
     console.log(JSON.stringify(report));
   } finally {
